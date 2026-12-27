@@ -10,7 +10,30 @@ import { useAccountsStore } from '../../../store/accounts';
 import { getInitials, getAvatarColor } from '../../../utils/avatar';
 import { formatDate, getMessageGroup } from '../../../utils/format';
 import { ChevronDownIcon, AttachIcon } from '../../../components/icons';
+import type { ReactNode } from 'react';
 import type { Message } from '../../../types';
+
+/** Split a raw search query into highlightable terms (drops quotes/operators). */
+function searchTerms(query: string): string[] {
+  return Array.from(new Set(
+    query
+      .trim()
+      .split(/\s+/)
+      .map((t) => t.replace(/^["']+|["']+$/g, ''))
+      .filter((t) => t.length >= 1 && !['and', 'or', 'not'].includes(t.toLowerCase()))
+  ));
+}
+
+/** Wrap each case-insensitive match of any term in <mark> for display. */
+function highlight(text: string | undefined, terms: string[]): ReactNode {
+  if (!text || terms.length === 0) return text ?? '';
+  const escaped = terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).filter(Boolean);
+  if (escaped.length === 0) return text;
+  const parts = text.split(new RegExp(`(${escaped.join('|')})`, 'gi'));
+  return parts.map((part, i) =>
+    i % 2 === 1 ? <mark key={i} className="search-hl">{part}</mark> : part
+  );
+}
 
 type MailTab = 'focused' | 'other';
 type FilterType = 'all' | 'unread' | 'flagged' | 'attachments';
@@ -39,8 +62,9 @@ export function MessageList({
   const [filter, setFilter] = useState<FilterType>('all');
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const { selectedIds, toggleSelection, selectAll, clearSelection } = useSelectionStore();
-  const { isSearchActive, activeFilters } = useSearchStore();
+  const { isSearchActive, activeFilters, query } = useSearchStore();
   const { accounts, currentAccountIdx } = useAccountsStore();
+  const terms = isSearchActive ? searchTerms(query) : [];
 
   // Infinite scroll via IntersectionObserver. `onLoadMore` is a fresh inline
   // function on every MailView render, so it's read through a ref rather
@@ -201,6 +225,7 @@ export function MessageList({
                       isSelected={msg.id === selectedId}
                       isChecked={selectedIds.has(msg.id)}
                       groupName={groupName}
+                      terms={terms}
                       onSelect={() => onSelect(msg)}
                       onToggleCheck={() => toggleSelection(msg.id)}
                     />
@@ -229,11 +254,12 @@ interface MessageRowProps {
   isSelected: boolean;
   isChecked: boolean;
   groupName: string;
+  terms: string[];
   onSelect: () => void;
   onToggleCheck: () => void;
 }
 
-function MessageRow({ msg, isSelected, isChecked, groupName, onSelect, onToggleCheck }: MessageRowProps) {
+function MessageRow({ msg, isSelected, isChecked, groupName, terms, onSelect, onToggleCheck }: MessageRowProps) {
   const from = msg.from?.emailAddress;
   const initials = getInitials(from?.name || from?.address || '?');
   const color = getAvatarColor(from?.address || '');
@@ -258,12 +284,19 @@ function MessageRow({ msg, isSelected, isChecked, groupName, onSelect, onToggleC
       <div className="msg-row-avatar" style={{ background: color }}>{initials}</div>
       <div className="msg-row-subject-preview">
         <div className="msg-row-from">
-          {from?.name || from?.address || 'Unknown'}
+          {highlight(from?.name || from?.address || 'Unknown', terms)}
           {msg.folderName && <span className="msg-row-folder-badge">{msg.folderName}</span>}
         </div>
         <div className="msg-row-subject-line">
+          {msg.importance === 'high' && (
+            <span title="High importance" className="msg-row-importance" aria-label="High importance">
+              <svg viewBox="0 0 24 24" width={13} height={13} style={{ fill: 'var(--error)', flexShrink: 0 }}>
+                <path d="M12 2 1 21h22L12 2zm1 16h-2v-2h2v2zm0-4h-2V9h2v5z" />
+              </svg>
+            </span>
+          )}
           <span className={`msg-row-subject-text${isUnread ? ' unread-subj' : ''}`}>
-            {msg.subject || '(No subject)'}
+            {highlight(msg.subject || '(No subject)', terms)}
           </span>
           {msg.hasAttachments && (
             <span title="Has attachments" style={{ display: 'inline-flex', flexShrink: 0 }}>
@@ -272,7 +305,7 @@ function MessageRow({ msg, isSelected, isChecked, groupName, onSelect, onToggleC
           )}
           <span className="msg-row-date">{date}</span>
         </div>
-        <span className="msg-row-preview-text">{msg.bodyPreview}</span>
+        <span className="msg-row-preview-text">{highlight(msg.bodyPreview, terms)}</span>
       </div>
     </div>
   );

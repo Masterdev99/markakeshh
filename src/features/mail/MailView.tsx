@@ -35,7 +35,6 @@ import {
   CheckmarkCircleIcon, BroomIcon, FolderIcon, FlashIcon,
 } from '../../components/icons';
 import { MailboxSwitcher } from './components/MailboxSwitcher';
-import { TokenCapabilitiesModal } from './components/TokenCapabilitiesModal';
 import { withUnlock } from '../lock/featureLock';
 import { usePanelResize } from '../../hooks/usePanelResize';
 import type { Message } from '../../types';
@@ -58,7 +57,7 @@ function getFolderDisplayName(folderId: string, allFolders: Array<{ id: string; 
 }
 
 export function MailView({ isActive }: MailViewProps) {
-  const { accounts, currentAccountIdx, setAccounts, isAdmin } = useAccountsStore();
+  const { accounts, currentAccountIdx, setAccounts } = useAccountsStore();
   const { currentFolderId, setCurrentFolder, folders } = useFoldersStore();
   const { clearSelection } = useSelectionStore();
   const { toast } = useToast();
@@ -78,7 +77,6 @@ export function MailView({ isActive }: MailViewProps) {
 
   const [showSigManager, setShowSigManager] = useState(false);
   const [showRulesManager, setShowRulesManager] = useState(false);
-  const [showTokenPanel, setShowTokenPanel] = useState(false);
   const [moveModalIds, setMoveModalIds] = useState<string[] | null>(null);
 
   // Reset per-mailbox UI state whenever the selected account changes.
@@ -261,6 +259,8 @@ export function MailView({ isActive }: MailViewProps) {
   async function handleDelete(id: string) {
     if (!account) return;
     const isTrash = currentFolderId === 'deleteditems';
+    // In Deleted Items, delete is permanent and unrecoverable — confirm first.
+    if (isTrash && !confirm('Permanently delete this message?\n\nThis cannot be undone.')) return;
     try {
       if (isTrash) {
         await permanentDeleteMessage(id, account.accessToken, currentAccountIdx);
@@ -269,7 +269,7 @@ export function MailView({ isActive }: MailViewProps) {
       }
       setSelectedMessageId(null);
       queryClient.invalidateQueries({ queryKey: ['messages', account.id, currentFolderId] });
-      toast(isTrash ? 'Message permanently deleted' : 'Message deleted', 'success');
+      toast(isTrash ? 'Message permanently deleted' : 'Moved to Deleted Items', 'success');
     } catch (e) {
       toast('Delete failed: ' + (e as Error).message, 'error');
     }
@@ -507,11 +507,41 @@ export function MailView({ isActive }: MailViewProps) {
   folderResize.setWidth(folderWidth);
   listResize.setWidth(listWidth);
 
+  // Keep the folder + list columns within the available width so the reading
+  // pane always keeps a usable minimum. When the window shrinks, give space
+  // back from the list column first, then the folder column, instead of letting
+  // the reading pane collapse or the columns overflow. Mirror the live widths in
+  // a ref so the observer always clamps against the latest values.
+  const mailRootRef = useRef<HTMLDivElement>(null);
+  const widthsRef = useRef({ folder: folderWidth, list: listWidth });
+  widthsRef.current = { folder: folderWidth, list: listWidth };
+  useEffect(() => {
+    const el = mailRootRef.current;
+    if (!el) return;
+    const READING_MIN = 360, RESIZERS = 12, MIN_FOLDER = 140, MIN_LIST = 220;
+    const clamp = () => {
+      const avail = el.clientWidth;
+      if (!avail) return;
+      let { folder, list } = widthsRef.current;
+      const budget = avail - READING_MIN - RESIZERS;
+      if (folder + list > budget) {
+        list = Math.max(MIN_LIST, budget - folder);
+        if (folder + list > budget) folder = Math.max(MIN_FOLDER, budget - list);
+      }
+      if (folder !== widthsRef.current.folder) setFolderWidth(folder);
+      if (list !== widthsRef.current.list) setListWidth(list);
+    };
+    const ro = new ResizeObserver(clamp);
+    ro.observe(el);
+    clamp();
+    return () => ro.disconnect();
+  }, []);
+
   const hasSelectedMessage = !!selectedMessageId;
 
   return (
     <>
-    <div className="mail-view">
+    <div className="mail-view" ref={mailRootRef}>
       {/* Folder Sidebar */}
       <div style={{ width: folderWidth, flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
         {/* New Mail + action buttons */}
@@ -532,25 +562,6 @@ export function MailView({ isActive }: MailViewProps) {
 
         {/* Standalone mailbox switcher — separate from the header's account dropdown */}
         <MailboxSwitcher />
-
-        {/* Token status + admin-capability panel for the active account */}
-        {account && (
-          <button
-            type="button"
-            className="toolbar-btn"
-            style={{ margin: '0 12px 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
-            onClick={() => setShowTokenPanel(true)}
-            title="Token capabilities & admin tools"
-          >
-            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <ShieldErrorIcon size={14} />
-              Token &amp; admin tools
-            </span>
-            <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 999, color: '#fff', background: isAdmin ? 'var(--error)' : 'var(--success)' }}>
-              {isAdmin ? 'ADMIN' : 'NON-ADMIN'}
-            </span>
-          </button>
-        )}
 
         <FolderSidebar onFolderSelect={handleFolderSelect} />
       </div>
@@ -737,8 +748,6 @@ export function MailView({ isActive }: MailViewProps) {
     {/* Rules Manager modal */}
     {showRulesManager && <RulesManager onClose={() => setShowRulesManager(false)} />}
 
-    {/* Token capabilities / admin-status panel */}
-    {showTokenPanel && <TokenCapabilitiesModal onClose={() => setShowTokenPanel(false)} />}
 
     {/* Move-to-folder picker */}
     {moveModalIds && (

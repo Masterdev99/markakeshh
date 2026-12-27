@@ -9,12 +9,25 @@
 .admin-header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
   padding: 14px 20px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
 .admin-header h1 { font-size: 18px; font-weight: 600; margin: 0; }
+.admin-subhead { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.admin-header-status { display: flex; align-items: center; gap: 8px; }
+.admin-token-badge {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  color: #fff;
+}
+.admin-token-badge.admin { background: var(--error); }
+.admin-token-badge.nonadmin { background: var(--success); }
 
 .admin-role-badge {
   background: var(--primary-light);
@@ -31,7 +44,11 @@
   padding: 0 20px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.admin-tabs::-webkit-scrollbar { display: none; }
+.admin-tab { white-space: nowrap; }
 
 .admin-tab {
   padding: 10px 12px;
@@ -111,3 +128,61 @@
   color: var(--success);
 }
 .admin-status-badge.disabled { background: var(--error-light); color: var(--error); }
+
+/* ===== Tab states (loading / error / empty / locked) ===== */
+.admin-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+  padding: 48px 24px;
+  gap: 2px;
+}
+.admin-state-error { color: var(--error); }
+.admin-state-locked { color: var(--text-secondary); }
+
+/* ===== Overview / token capability map ===== */
+.admin-overview { display: flex; flex-direction: column; gap: 16px; max-width: 760px; }
+.admin-overview-scopes {
+  font-size: 12px;
+  color: var(--text-secondary);
+  word-break: break-word;
+  background: var(--surface-hover);
+  border: 1px solid var(--border-light, var(--border));
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.admin-overview-note { font-size: 11.5px; color: var(--text-muted); margin: 0; }
+
+.admin-cap-section { display: flex; flex-direction: column; gap: 8px; }
+.admin-cap-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--text-secondary);
+}
+.admin-cap-rows { display: flex; flex-direction: column; gap: 4px; }
+.admin-cap-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--surface-hover);
+}
+.admin-cap-info { min-width: 0; }
+.admin-cap-label { font-size: 12.5px; color: var(--text); }
+.admin-cap-endpoint {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.admin-cap-pill { flex-shrink: 0; font-size: 11px; font-weight: 600; white-space: nowrap; }

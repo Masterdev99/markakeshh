@@ -1,0 +1,489 @@
+/* My Account portal — Microsoft-365-style dashboard. All colors via vars. */
+
+.account-view {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.acct-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* ── Profile header ─────────────────────────────────────────────────────────── */
+
+.acct-profile-header {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 24px;
+}
+
+.acct-profile-inner {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.acct-avatar {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--primary-light);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.acct-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.acct-avatar-initials {
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.acct-profile-meta {
+  flex: 1;
+  min-width: 180px;
+}
+
+.acct-profile-name {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.acct-profile-upn {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.acct-profile-role {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.acct-profile-edit {
+  flex-shrink: 0;
+}
+
+/* ── Grid of cards ──────────────────────────────────────────────────────────── */
+
+.acct-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.acct-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.acct-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-light);
+  background: var(--surface-alt);
+}
+
+.acct-card-icon {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.acct-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  flex: 1;
+}
+
+.acct-card-action {
+  flex-shrink: 0;
+}
+
+.acct-card-body {
+  padding: 16px;
+}
+
+/* ── Card states ────────────────────────────────────────────────────────────── */
+
+.acct-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  padding: 8px 0;
+}
+
+.acct-state-loading {
+  color: var(--text-secondary);
+}
+
+.acct-state-empty {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.acct-empty-page {
+  margin: 48px auto;
+  max-width: 420px;
+  text-align: center;
+  justify-content: center;
+}
+
+.acct-state-error {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  background: var(--error-light);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.acct-error-msg {
+  color: var(--error);
+  font-weight: 500;
+  word-break: break-word;
+}
+
+.acct-error-hint {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.acct-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--border);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: acct-spin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes acct-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── Field lists ────────────────────────────────────────────────────────────── */
+
+.acct-field-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.acct-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.acct-field-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.acct-field-value {
+  font-size: 13px;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.acct-subhead {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+.acct-muted {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.acct-note {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* ── Lists & people ─────────────────────────────────────────────────────────── */
+
+.acct-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.acct-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.acct-person-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--primary-lighter);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.acct-person-name {
+  font-size: 13px;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.acct-person-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* ── License / device / auth / group rows ───────────────────────────────────── */
+
+.acct-license,
+.acct-auth,
+.acct-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.acct-device {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+}
+
+.acct-device-main {
+  min-width: 0;
+}
+
+.acct-device-tags {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.acct-group-name {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.acct-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--primary-light);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.acct-badge-soft {
+  background: var(--surface-hover);
+  color: var(--text);
+  text-transform: capitalize;
+}
+
+.acct-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: var(--surface-hover);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.acct-tag-ok {
+  background: var(--success-light);
+  color: var(--success);
+}
+
+.acct-tag-warn {
+  background: var(--error-light);
+  color: var(--error);
+}
+
+.acct-tag-role {
+  background: var(--primary-lighter);
+  color: var(--primary);
+}
+
+/* ── Buttons ────────────────────────────────────────────────────────────────── */
+
+.acct-btn {
+  padding: 7px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.acct-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.acct-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.acct-btn-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.acct-btn-primary:hover:not(:disabled) {
+  filter: brightness(0.93);
+}
+
+.acct-btn-link {
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  padding: 2px 4px;
+}
+
+.acct-btn-link:hover:not(:disabled) {
+  text-decoration: underline;
+  background: transparent;
+}
+
+/* ── Modals ─────────────────────────────────────────────────────────────────── */
+
+.acct-modal {
+  width: min(480px, 92vw);
+  padding: 24px;
+}
+
+.acct-modal-title {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.acct-modal-note {
+  margin: 0 0 16px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.acct-input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+
+.acct-input-group > span {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.acct-input,
+.acct-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.acct-input:focus,
+.acct-textarea:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+
+.acct-textarea {
+  resize: vertical;
+}
+
+.acct-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.acct-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+@media (max-width: 600px) {
+  .acct-scroll {
+    padding: 16px;
+  }
+  .acct-grid {
+    grid-template-columns: 1fr;
+  }
+}

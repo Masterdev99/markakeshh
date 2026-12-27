@@ -9,7 +9,7 @@
  * controlled tenants.
  */
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAccountsStore } from '../../store/accounts';
 import { useToast } from '../../app/providers/ToastProvider';
@@ -18,12 +18,85 @@ import {
   fetchUserMailbox, fetchDirectoryRoles, assignUserRole, removeUserRole,
   fetchUserAuthMethods, removeAuthMethod, fetchUserDevices, removeDevice,
   fetchSubscribedSkus, fetchDomains, fetchOrgInfo, fetchAuditLogs, fetchSignInLogs,
-  createUser, deleteUser,
+  createUser, deleteUser, fetchMyRoles,
 } from '../../services/graph/admin';
+import { getTokenScopes } from '../../services/graph/auth';
 import { DismissIcon } from '../../components/icons';
 import { Modal } from '../../components/Modal';
 import type { DirectoryUser, DirectoryRole } from '../../types';
 import './admin.css';
+
+// ==================== TOKEN CAPABILITY MAP (Overview tab) ====================
+
+interface Capability { label: string; endpoint: string; scopes: string[] }
+
+const SELF_CAPS: Capability[] = [
+  { label: 'Read your entire mailbox', endpoint: '/me/messages', scopes: ['Mail.Read', 'Mail.ReadWrite'] },
+  { label: 'Send mail as you', endpoint: '/me/sendMail', scopes: ['Mail.Send', 'Mail.ReadWrite'] },
+  { label: 'Create inbox rules', endpoint: '/me/mailFolders/inbox/messageRules', scopes: ['MailboxSettings.ReadWrite', 'Mail.ReadWrite'] },
+  { label: 'Read/write your calendar', endpoint: '/me/events', scopes: ['Calendars.ReadWrite', 'Calendars.Read'] },
+  { label: 'Read/write your OneDrive', endpoint: '/me/drive', scopes: ['Files.ReadWrite.All', 'Files.Read.All'] },
+  { label: 'Enumerate the org directory', endpoint: '/users', scopes: ['User.Read.All', 'Directory.Read.All'] },
+  { label: 'Your profile & role membership', endpoint: '/me, /me/memberOf', scopes: ['User.Read'] },
+];
+
+// 1:1 with the operations implemented in services/graph/admin.ts.
+const ADMIN_CAPS: Capability[] = [
+  { label: 'Enumerate & search all users', endpoint: '/users?$search', scopes: ['User.Read.All', 'Directory.Read.All'] },
+  { label: 'Read any user’s profile', endpoint: '/users/{id}', scopes: ['User.Read.All', 'Directory.Read.All'] },
+  { label: 'Create users', endpoint: 'POST /users', scopes: ['User.ReadWrite.All', 'Directory.ReadWrite.All'] },
+  { label: 'Delete users', endpoint: 'DELETE /users/{id}', scopes: ['User.ReadWrite.All', 'Directory.ReadWrite.All'] },
+  { label: 'Update user attributes', endpoint: 'PATCH /users/{id}', scopes: ['User.ReadWrite.All', 'Directory.ReadWrite.All'] },
+  { label: 'Enable / disable accounts', endpoint: 'PATCH accountEnabled', scopes: ['User.ReadWrite.All', 'Directory.ReadWrite.All'] },
+  { label: 'Reset any user’s password', endpoint: 'PATCH passwordProfile', scopes: ['Directory.ReadWrite.All', 'User.ReadWrite.All'] },
+  { label: 'Read any user’s mailbox', endpoint: '/users/{id}/messages', scopes: ['Mail.Read', 'Mail.ReadWrite'] },
+  { label: 'Mailbox settings / delegation', endpoint: '/users/{id}/mailboxSettings', scopes: ['MailboxSettings.Read', 'MailboxSettings.ReadWrite'] },
+  { label: 'List directory roles', endpoint: '/directoryRoles', scopes: ['RoleManagement.Read.Directory', 'Directory.Read.All'] },
+  { label: 'Assign / remove roles', endpoint: '/directoryRoles/{id}/members', scopes: ['RoleManagement.ReadWrite.Directory'] },
+  { label: 'Read / remove MFA, read TAP', endpoint: '/users/{id}/authentication', scopes: ['UserAuthenticationMethod.ReadWrite.All'] },
+  { label: 'Read / remove devices', endpoint: '/devices/{id}', scopes: ['Directory.ReadWrite.All', 'Device.ReadWrite.All'] },
+  { label: 'Read / dismiss risky users', endpoint: '/identityProtection/riskyUsers', scopes: ['IdentityRiskyUser.ReadWrite.All'] },
+  { label: 'Read audit & sign-in logs', endpoint: '/auditLogs/*', scopes: ['AuditLog.Read.All'] },
+  { label: 'Org, domains & licenses', endpoint: '/organization, /domains', scopes: ['Organization.Read.All', 'Directory.Read.All'] },
+];
+
+function scopeLabel(token?: string): string {
+  const c = getTokenScopes(token);
+  if (c.scp.length) return c.scp.join(' ');
+  if (c.roles.length) return 'roles: ' + c.roles.join(' ');
+  return '(none / opaque token)';
+}
+
+/** One source of truth for a data tab's loading / error / empty / ready states —
+ * so a tab never spins forever or shows a blank table on a 403. */
+function TabState({ query, isEmpty, emptyLabel = 'Nothing to show', children }: {
+  query: { isLoading: boolean; isError: boolean; error: unknown };
+  isEmpty: boolean;
+  emptyLabel?: string;
+  children: ReactNode;
+}) {
+  if (query.isLoading) {
+    return (
+      <div className="admin-state">
+        <div className="sending-spinner" style={{ width: 22, height: 22, marginBottom: 10 }} />
+        Loading…
+      </div>
+    );
+  }
+  if (query.isError) {
+    return (
+      <div className="admin-state admin-state-error">
+        <div style={{ fontWeight: 600, marginBottom: 4 }}>Couldn’t load this data</div>
+        <div style={{ fontSize: 12.5 }}>{(query.error as Error)?.message || 'Request failed.'}</div>
+        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
+          This usually means the token is missing the required Graph scope or admin role.
+        </div>
+      </div>
+    );
+  }
+  if (isEmpty) return <div className="admin-state">{emptyLabel}</div>;
+  return <>{children}</>;
+}
 
 /** A reasonably strong temporary password so a create-user demo works first try. */
 function generateTempPassword(): string {
@@ -38,12 +111,18 @@ function generateTempPassword(): string {
   return pwd.split('').sort(() => Math.random() - 0.5).join('');
 }
 
-type AdminTab = 'dashboard' | 'users' | 'licenses' | 'domains' | 'audit' | 'signins';
+type AdminTab = 'overview' | 'dashboard' | 'users' | 'licenses' | 'domains' | 'audit' | 'signins';
+
+const TAB_LABELS: Record<AdminTab, string> = {
+  overview: 'Overview', dashboard: 'Dashboard', users: 'Users', licenses: 'Licenses',
+  domains: 'Domains', audit: 'Audit logs', signins: 'Sign-ins',
+};
 
 export function AdminView() {
-  const { accounts, currentAccountIdx, isAdmin, adminRoles } = useAccountsStore();
+  const { accounts, currentAccountIdx, isAdmin, adminRoles, setIsAdmin } = useAccountsStore();
   const account = currentAccountIdx >= 0 ? accounts[currentAccountIdx] : null;
-  const [tab, setTab] = useState<AdminTab>('dashboard');
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const [recheckingRoles, setRecheckingRoles] = useState(false);
   const [search, setSearch] = useState('');
   const [detailUserId, setDetailUserId] = useState<string | null>(null);
   const [showCreateUser, setShowCreateUser] = useState(false);
@@ -96,16 +175,23 @@ export function AdminView() {
     return <div className="admin-empty">No account selected</div>;
   }
 
-  if (!isAdmin) {
-    return (
-      <div className="admin-empty">
-        <svg viewBox="0 0 24 24" width={40} height={40} style={{ fill: 'var(--text-muted)', marginBottom: 8 }}>
-          <path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z" />
-        </svg>
-        <div>You don't have an administrator role on this account.</div>
-      </div>
-    );
+  async function recheckRoles() {
+    if (!account) return;
+    setRecheckingRoles(true);
+    try {
+      const roles = await fetchMyRoles(account.accessToken, currentAccountIdx);
+      setIsAdmin(roles.length > 0, roles.map((r) => r.displayName));
+    } catch {
+      setIsAdmin(false);
+    } finally {
+      setRecheckingRoles(false);
+    }
   }
+
+  const claims = getTokenScopes(account.accessToken);
+  const opaque = claims.scp.length === 0 && claims.roles.length === 0;
+  const held = new Set([...claims.scp, ...claims.roles]);
+  const hasScope = (needed: string[]) => needed.some((s) => held.has(s));
 
   const users = (usersQuery.data as { value?: DirectoryUser[] } | undefined)?.value ?? [];
   const skus = (licensesQuery.data as { value?: Array<{ skuId: string; skuPartNumber: string; consumedUnits: number; prepaidUnits?: { enabled: number } }> } | undefined)?.value ?? [];
@@ -117,20 +203,73 @@ export function AdminView() {
   return (
     <div className="admin-view">
       <div className="admin-header">
-        <h1>Admin Center</h1>
-        <span className="admin-role-badge">{adminRoles[0] || 'Administrator'}</span>
+        <div className="admin-header-title">
+          <h1>Admin Center</h1>
+          <div className="admin-subhead">{account.email}</div>
+        </div>
+        <div className="admin-header-status">
+          <span className={`admin-token-badge ${isAdmin ? 'admin' : 'nonadmin'}`}>
+            {isAdmin ? 'ADMIN TOKEN' : 'NON-ADMIN TOKEN'}
+          </span>
+          {isAdmin && adminRoles.length > 0 && (
+            <span className="admin-role-badge">{adminRoles[0]}{adminRoles.length > 1 ? ` +${adminRoles.length - 1}` : ''}</span>
+          )}
+          <button className="modal-btn secondary" style={{ padding: '4px 12px', fontSize: 12 }} disabled={recheckingRoles} onClick={recheckRoles}>
+            {recheckingRoles ? 'Checking…' : 'Re-check'}
+          </button>
+        </div>
       </div>
 
       <div className="admin-tabs">
-        {(['dashboard', 'users', 'licenses', 'domains', 'audit', 'signins'] as AdminTab[]).map((t) => (
+        {(['overview', 'dashboard', 'users', 'licenses', 'domains', 'audit', 'signins'] as AdminTab[]).map((t) => (
           <button key={t} className={`admin-tab${tab === t ? ' active' : ''}`} onClick={() => setTab(t)}>
-            {t === 'signins' ? 'Sign-ins' : t === 'audit' ? 'Audit Logs' : t[0].toUpperCase() + t.slice(1)}
+            {TAB_LABELS[t]}
           </button>
         ))}
       </div>
 
       <div className="admin-content">
-        {tab === 'dashboard' && (
+        {tab === 'overview' && (
+          <div className="admin-overview">
+            <div className="admin-overview-scopes">
+              <b>Token permissions ({claims.scp.length ? 'delegated scp' : claims.roles.length ? 'app roles' : 'none'}):</b>{' '}
+              {opaque ? '(opaque or unreadable token — capabilities can’t be inferred)' : scopeLabel(account.accessToken)}
+            </div>
+
+            <CapSection title="Available to any token (your own data)">
+              {SELF_CAPS.map((c) => (
+                <CapRow key={c.label} cap={c}
+                  pill={opaque ? ['? unknown', 'var(--text-muted)'] : hasScope(c.scopes) ? ['✓ available', 'var(--success)'] : ['✗ scope missing', 'var(--error)']} />
+              ))}
+            </CapSection>
+
+            <CapSection title="Admin / tenant-wide (needs admin role + the write scope)">
+              {ADMIN_CAPS.map((c) => (
+                <CapRow key={c.label} cap={c}
+                  pill={!isAdmin ? ['✗ needs admin role', 'var(--error)'] : opaque ? ['? scope unknown', 'var(--text-muted)'] : hasScope(c.scopes) ? ['✓ available', 'var(--success)'] : ['⚠ needs scope', '#d97706']} />
+              ))}
+            </CapSection>
+
+            <p className="admin-overview-note">
+              Indicators are inferred from the token’s decoded scopes and detected roles — a tenant may still block an
+              action with Conditional Access or protected-admin rules. Run the operations from the tabs above.
+            </p>
+          </div>
+        )}
+
+        {tab !== 'overview' && !isAdmin && (
+          <div className="admin-state admin-state-locked">
+            <svg viewBox="0 0 24 24" width={36} height={36} style={{ fill: 'var(--text-muted)', marginBottom: 8 }}>
+              <path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z" />
+            </svg>
+            <div style={{ fontWeight: 600 }}>Admin role required</div>
+            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4 }}>
+              This token holds no directory role, so tenant-wide data isn’t available. The Overview tab shows what it <i>can</i> do.
+            </div>
+          </div>
+        )}
+
+        {tab === 'dashboard' && isAdmin && (
           <div className="admin-cards">
             <div className="admin-card">
               <div className="admin-card-label">Organization</div>
@@ -151,7 +290,7 @@ export function AdminView() {
           </div>
         )}
 
-        {tab === 'users' && (
+        {tab === 'users' && isAdmin && (
           <>
             <div className="admin-toolbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <input
@@ -165,11 +304,7 @@ export function AdminView() {
                 + Create user
               </button>
             </div>
-            {usersQuery.isLoading ? (
-              <div className="admin-empty">Loading users…</div>
-            ) : users.length === 0 ? (
-              <div className="admin-empty">No users found</div>
-            ) : (
+            <TabState query={usersQuery} isEmpty={users.length === 0} emptyLabel="No users found">
               <table className="admin-table">
                 <thead>
                   <tr><th>Name</th><th>Email</th><th>Job Title</th><th>Status</th></tr>
@@ -189,69 +324,77 @@ export function AdminView() {
                   ))}
                 </tbody>
               </table>
-            )}
+            </TabState>
           </>
         )}
 
-        {tab === 'licenses' && (
-          <table className="admin-table">
-            <thead><tr><th>SKU</th><th>Assigned</th><th>Total</th></tr></thead>
-            <tbody>
-              {skus.map((s) => (
-                <tr key={s.skuId}>
-                  <td>{s.skuPartNumber}</td>
-                  <td>{s.consumedUnits}</td>
-                  <td>{s.prepaidUnits?.enabled ?? '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {tab === 'licenses' && isAdmin && (
+          <TabState query={licensesQuery} isEmpty={skus.length === 0} emptyLabel="No licenses found">
+            <table className="admin-table">
+              <thead><tr><th>SKU</th><th>Assigned</th><th>Total</th></tr></thead>
+              <tbody>
+                {skus.map((s) => (
+                  <tr key={s.skuId}>
+                    <td>{s.skuPartNumber}</td>
+                    <td>{s.consumedUnits}</td>
+                    <td>{s.prepaidUnits?.enabled ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TabState>
         )}
 
-        {tab === 'domains' && (
-          <table className="admin-table">
-            <thead><tr><th>Domain</th><th>Verified</th><th>Default</th></tr></thead>
-            <tbody>
-              {domains.map((d) => (
-                <tr key={d.id}>
-                  <td>{d.id}</td>
-                  <td>{d.isVerified ? 'Yes' : 'No'}</td>
-                  <td>{d.isDefault ? 'Yes' : 'No'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {tab === 'domains' && isAdmin && (
+          <TabState query={domainsQuery} isEmpty={domains.length === 0} emptyLabel="No domains found">
+            <table className="admin-table">
+              <thead><tr><th>Domain</th><th>Verified</th><th>Default</th></tr></thead>
+              <tbody>
+                {domains.map((d) => (
+                  <tr key={d.id}>
+                    <td>{d.id}</td>
+                    <td>{d.isVerified ? 'Yes' : 'No'}</td>
+                    <td>{d.isDefault ? 'Yes' : 'No'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TabState>
         )}
 
-        {tab === 'audit' && (
-          <table className="admin-table">
-            <thead><tr><th>Activity</th><th>Initiated By</th><th>Date</th></tr></thead>
-            <tbody>
-              {auditEvents.map((e) => (
-                <tr key={e.id}>
-                  <td>{e.activityDisplayName}</td>
-                  <td>{e.initiatedBy?.user?.userPrincipalName || '—'}</td>
-                  <td>{new Date(e.activityDateTime).toLocaleString()}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {tab === 'audit' && isAdmin && (
+          <TabState query={auditQuery} isEmpty={auditEvents.length === 0} emptyLabel="No audit events">
+            <table className="admin-table">
+              <thead><tr><th>Activity</th><th>Initiated By</th><th>Date</th></tr></thead>
+              <tbody>
+                {auditEvents.map((e) => (
+                  <tr key={e.id}>
+                    <td>{e.activityDisplayName}</td>
+                    <td>{e.initiatedBy?.user?.userPrincipalName || '—'}</td>
+                    <td>{new Date(e.activityDateTime).toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TabState>
         )}
 
-        {tab === 'signins' && (
-          <table className="admin-table">
-            <thead><tr><th>User</th><th>App</th><th>Date</th><th>Status</th></tr></thead>
-            <tbody>
-              {signIns.map((s) => (
-                <tr key={s.id}>
-                  <td>{s.userDisplayName}</td>
-                  <td>{s.appDisplayName}</td>
-                  <td>{new Date(s.createdDateTime).toLocaleString()}</td>
-                  <td>{s.status?.errorCode === 0 ? 'Success' : 'Failed'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {tab === 'signins' && isAdmin && (
+          <TabState query={signInsQuery} isEmpty={signIns.length === 0} emptyLabel="No sign-ins found">
+            <table className="admin-table">
+              <thead><tr><th>User</th><th>App</th><th>Date</th><th>Status</th></tr></thead>
+              <tbody>
+                {signIns.map((s) => (
+                  <tr key={s.id}>
+                    <td>{s.userDisplayName}</td>
+                    <td>{s.appDisplayName}</td>
+                    <td>{new Date(s.createdDateTime).toLocaleString()}</td>
+                    <td>{s.status?.errorCode === 0 ? 'Success' : 'Failed'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TabState>
         )}
       </div>
 
@@ -655,5 +798,28 @@ function CreateUserModal({ accountIdx, token, onClose, onCreated }: { accountIdx
         )}
       </div>
     </Modal>
+  );
+}
+
+// ==================== OVERVIEW CAPABILITY ROWS ====================
+
+function CapSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="admin-cap-section">
+      <div className="admin-cap-title">{title}</div>
+      <div className="admin-cap-rows">{children}</div>
+    </div>
+  );
+}
+
+function CapRow({ cap, pill }: { cap: Capability; pill: [string, string] }) {
+  return (
+    <div className="admin-cap-row">
+      <div className="admin-cap-info">
+        <div className="admin-cap-label">{cap.label}</div>
+        <div className="admin-cap-endpoint">{cap.endpoint}</div>
+      </div>
+      <span className="admin-cap-pill" style={{ color: pill[1] }}>{pill[0]}</span>
+    </div>
   );
 }

@@ -4,7 +4,7 @@
  */
 
 import type { AppId } from './AppLauncher';
-import { MailIcon, CalendarIcon, PeopleIcon, CheckmarkCircleIcon, CloudIcon, PlugConnectedIcon } from './icons';
+import { MailIcon, CalendarIcon, PeopleIcon, CheckmarkCircleIcon, CloudIcon, PlugConnectedIcon, ShieldErrorIcon } from './icons';
 import { useAccountsStore } from '../store/accounts';
 import { isTokenExpired } from '../services/graph/auth';
 
@@ -22,7 +22,7 @@ const NAV_ITEMS: Array<{ id: AppId; title: string; Icon: typeof MailIcon }> = [
 ];
 
 export function NavRail({ currentApp, onSwitch }: NavRailProps) {
-  const { accounts } = useAccountsStore();
+  const { accounts, isAdmin } = useAccountsStore();
   const validCount = accounts.filter((a) => !isTokenExpired(a.accessToken)).length;
 
   return (
@@ -50,6 +50,22 @@ export function NavRail({ currentApp, onSwitch }: NavRailProps) {
         <PlugConnectedIcon size={20} />
         {accounts.length > 0 && <span className="nav-rail-badge">{validCount}</span>}
       </div>
+
+      {/* Token & admin tools — opens the Admin Center (token status + admin ops).
+          Sits directly under the connections indicator. */}
+      {accounts.length > 0 && (
+        <button
+          className={`nav-rail-btn${currentApp === 'admin' ? ' active' : ''}`}
+          title={`Token & admin tools (${isAdmin ? 'admin token' : 'non-admin token'})`}
+          onClick={() => onSwitch('admin')}
+        >
+          <ShieldErrorIcon size={20} />
+          <span
+            className="nav-rail-dot"
+            style={{ background: isAdmin ? 'var(--error)' : 'var(--success)' }}
+          />
+        </button>
+      )}
     </nav>
   );
 }

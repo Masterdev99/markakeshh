@@ -496,6 +496,17 @@ body {
   border: 1.5px solid var(--surface-alt);
 }
 
+/* Admin/token status dot on the Admin nav-rail icon. */
+.nav-rail-dot {
+  position: absolute;
+  bottom: 5px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--surface-alt);
+}
+
 /* ==================== RIBBON TABS ==================== */
 .ribbon-tabs {
   background: var(--surface);

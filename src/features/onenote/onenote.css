@@ -1,0 +1,389 @@
+/* OneNote view — Microsoft OneNote–style 3-pane navigator + page reader.
+   All custom classes are prefixed `note-`; colors come only from theme vars. */
+
+.onenote-view {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* --- Header -------------------------------------------------------------- */
+.note-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.note-header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.note-header-icon {
+  width: 20px;
+  height: 20px;
+  color: var(--primary);
+}
+
+/* --- Body / panes -------------------------------------------------------- */
+.note-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.note-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.note-pane-notebooks {
+  width: 200px;
+  flex-shrink: 0;
+}
+
+.note-pane-sections {
+  width: 200px;
+  flex-shrink: 0;
+}
+
+.note-pane-pages {
+  width: 240px;
+  flex-shrink: 0;
+  background: var(--surface-alt);
+}
+
+.note-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.note-pane-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.note-add-link {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary);
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.note-add-link:hover {
+  background: var(--primary-lighter);
+}
+
+.note-pane-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+/* --- Navigator items ----------------------------------------------------- */
+.note-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 8px;
+  border: none;
+  background: none;
+  cursor: pointer;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.note-item:hover {
+  background: var(--surface-hover);
+}
+
+.note-item-active {
+  background: var(--primary-lighter);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.note-item-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.note-item-active .note-item-icon {
+  color: var(--primary);
+}
+
+.note-item-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-section-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--primary);
+}
+
+/* --- Page list items ----------------------------------------------------- */
+.note-page-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  text-align: left;
+  padding: 9px 10px;
+  border: none;
+  background: none;
+  cursor: pointer;
+  border-radius: 6px;
+  color: var(--text);
+}
+
+.note-page-item:hover {
+  background: var(--surface-hover);
+}
+
+.note-page-item-active {
+  background: var(--surface);
+  box-shadow: inset 2px 0 0 var(--primary);
+}
+
+.note-page-title {
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-page-date {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* --- Reader -------------------------------------------------------------- */
+.note-reader {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.note-reader-head {
+  padding: 16px 28px 12px;
+  border-bottom: 1px solid var(--border-light);
+  flex-shrink: 0;
+}
+
+.note-reader-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.note-reader-meta {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.note-reader-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 28px;
+}
+
+.note-page-html {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text);
+  max-width: 760px;
+}
+
+.note-page-html img {
+  max-width: 100%;
+  height: auto;
+}
+
+.note-page-html table {
+  border-collapse: collapse;
+}
+
+.note-page-html td,
+.note-page-html th {
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+}
+
+.note-reader-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--text-muted);
+}
+
+.note-reader-empty svg {
+  width: 48px;
+  height: 48px;
+  opacity: 0.5;
+}
+
+/* --- Pane messages (loading / error / empty) ----------------------------- */
+.note-pane-msg {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.note-pane-msg-error {
+  color: var(--error);
+}
+
+.note-pane-msg-empty {
+  color: var(--text-muted);
+}
+
+.note-spinner {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border: 2px solid var(--border);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: note-spin 0.7s linear infinite;
+}
+
+@keyframes note-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* --- Buttons ------------------------------------------------------------- */
+.note-btn {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.note-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.note-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.note-btn-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.note-btn-primary:hover:not(:disabled) {
+  background: var(--primary-light);
+}
+
+/* --- Modal --------------------------------------------------------------- */
+.note-modal {
+  width: 440px;
+  max-width: 92vw;
+  padding: 20px;
+}
+
+.note-modal-title {
+  margin: 0 0 16px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.note-field {
+  display: block;
+  margin-bottom: 14px;
+}
+
+.note-field-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.note-input,
+.note-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.note-input:focus,
+.note-textarea:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+
+.note-textarea {
+  resize: vertical;
+}
+
+.note-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}

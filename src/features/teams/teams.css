@@ -1,0 +1,368 @@
+/* Microsoft-Teams-like UI. All colors via theme vars. */
+
+.teams-view {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* ---- Header ---- */
+.teams-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-alt);
+  flex-shrink: 0;
+}
+.teams-header-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.teams-header-name {
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.teams-header-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.teams-presence {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.teams-presence-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.teams-presence-label {
+  white-space: nowrap;
+}
+
+/* ---- Body: rail | list | main ---- */
+.teams-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Left rail */
+.teams-rail {
+  width: 76px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 6px;
+  border-right: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+.teams-rail-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 2px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+.teams-rail-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.teams-rail-btn-active {
+  background: var(--primary-lighter);
+  color: var(--primary);
+}
+.teams-rail-icon {
+  font-size: 20px;
+  line-height: 1;
+}
+
+/* Middle list */
+.teams-list {
+  width: 280px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  padding: 8px;
+}
+.teams-list-header {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  padding: 8px 8px 10px;
+}
+.teams-list-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+.teams-list-item:hover {
+  background: var(--surface-hover);
+}
+.teams-list-item-active {
+  background: var(--primary-lighter);
+}
+.teams-list-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.teams-list-item-title {
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.teams-list-item-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.teams-chevron {
+  color: var(--text-muted);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+/* Channels (nested under a team) */
+.teams-channels {
+  padding: 2px 0 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.teams-channel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  text-align: left;
+  font-size: 13px;
+}
+.teams-channel:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.teams-channel-active {
+  background: var(--primary-lighter);
+  color: var(--primary);
+}
+.teams-channel-hash {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.teams-channel-name {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.teams-channel-lock {
+  font-size: 11px;
+}
+
+/* Avatars */
+.teams-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 600;
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+/* Main pane */
+.teams-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+}
+.teams-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.teams-message {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.teams-message-body {
+  min-width: 0;
+  flex: 1;
+}
+.teams-message-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 2px;
+}
+.teams-message-sender {
+  font-size: 14px;
+  font-weight: 600;
+}
+.teams-message-time {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.teams-message-subject {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 2px;
+}
+.teams-message-content {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+.teams-message-content img {
+  max-width: 100%;
+  height: auto;
+}
+.teams-message-content p {
+  margin: 0 0 6px;
+}
+
+/* Composer */
+.teams-composer {
+  flex-shrink: 0;
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+.teams-composer-input {
+  flex: 1;
+  resize: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 14px;
+  background: var(--surface);
+  color: var(--text);
+  outline: none;
+}
+.teams-composer-input:focus {
+  border-color: var(--primary);
+}
+.teams-composer-input:disabled {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+.teams-send {
+  flex-shrink: 0;
+  padding: 10px 18px;
+  border: none;
+  border-radius: 8px;
+  background: var(--primary);
+  color: #fff;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+}
+.teams-send:hover:not(:disabled) {
+  background: var(--primary-light);
+}
+.teams-send:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* States */
+.teams-muted {
+  color: var(--text-muted);
+  font-size: 13px;
+  padding: 10px 8px;
+}
+.teams-indent {
+  padding-left: 6px;
+}
+.teams-state {
+  margin: auto;
+  max-width: 460px;
+  text-align: center;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.teams-state-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+.teams-state-detail {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.teams-state-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+.teams-state-error {
+  border: 1px solid var(--error-light);
+  background: var(--error-light);
+  border-radius: 10px;
+}
+.teams-state-error .teams-state-title {
+  color: var(--error);
+}

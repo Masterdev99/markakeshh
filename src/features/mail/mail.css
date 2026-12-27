@@ -509,6 +509,12 @@
   fill: var(--text-secondary);
 }
 
+.msg-row-importance {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
 .msg-row-date {
   font-size: 11px;
   color: var(--text-muted);
@@ -1383,3 +1389,11 @@
   cursor: pointer;
 }
 .image-lightbox-close:hover { background: rgba(255, 255, 255, 0.3); }
+
+/* Search match highlight in result rows */
+mark.search-hl {
+  background: #ffd54a;
+  color: #1b1b1b;
+  border-radius: 2px;
+  padding: 0 1px;
+}

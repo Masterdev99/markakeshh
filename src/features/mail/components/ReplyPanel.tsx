@@ -80,6 +80,15 @@ function RecipientRow({ label, recipients, onRemove, onAdd, placeholder }: {
   placeholder: string;
 }) {
   const [value, setValue] = useState('');
+
+  /** Commit whatever is typed. Splits on comma/semicolon/whitespace so a paste
+   * of several addresses works; a single address with no delimiter commits too. */
+  function commit(raw: string) {
+    const parts = raw.split(/[,;\s]+/).map((s) => s.trim()).filter(Boolean);
+    parts.forEach(onAdd);
+    setValue('');
+  }
+
   return (
     <div className="recipient-tags">
       {recipients.map((r, idx) => (
@@ -94,14 +103,26 @@ function RecipientRow({ label, recipients, onRemove, onAdd, placeholder }: {
         placeholder={placeholder}
         aria-label={label}
         value={value}
-        onChange={(e) => setValue(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ',') {
-            e.preventDefault();
-            const v = value.trim().replace(/,$/, '');
-            if (v) { onAdd(v); setValue(''); }
+        onChange={(e) => {
+          const v = e.target.value;
+          // Commit completed tokens when a delimiter is typed; keep the remainder.
+          if (/[,;]/.test(v)) {
+            const parts = v.split(/[,;]+/);
+            const last = parts.pop() ?? '';
+            parts.map((s) => s.trim()).filter(Boolean).forEach(onAdd);
+            setValue(last);
+          } else {
+            setValue(v);
           }
         }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === 'Tab') {
+            if (value.trim()) { e.preventDefault(); commit(value); }
+          } else if (e.key === 'Backspace' && !value && recipients.length) {
+            onRemove(recipients.length - 1);
+          }
+        }}
+        onBlur={() => { if (value.trim()) commit(value); }}
       />
     </div>
   );

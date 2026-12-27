@@ -21,8 +21,14 @@ import '../styles/global.css';
 import { MailView } from '../features/mail/MailView';
 import { CalendarView } from '../features/calendar/CalendarView';
 import { OneDriveView } from '../features/onedrive/OneDriveView';
+import { TeamsView } from '../features/teams/TeamsView';
+import { SharePointView } from '../features/sharepoint/SharePointView';
+import { ContactsView } from '../features/contacts/ContactsView';
+import { OneNoteView } from '../features/onenote/OneNoteView';
+import { PlannerView } from '../features/planner/PlannerView';
+import { TodoView } from '../features/todo/TodoView';
+import { MyAccountView } from '../features/my-account/MyAccountView';
 import { AdminView } from '../features/admin/AdminView';
-import { PlaceholderView } from '../components/PlaceholderView';
 import { LockPrompt, LockedGate } from '../features/lock/LockPrompt';
 import { useFeatureUnlocked, withUnlock } from '../features/lock/featureLock';
 
@@ -138,13 +144,6 @@ function AppShell() {
     };
   }, [accounts, currentAccountIdx, toast, feedSettingsVersion, queryClient]);
 
-  const APP_NAMES: Record<string, string> = {
-    mail: 'Outlook', calendar: 'Calendar', onedrive: 'OneDrive',
-    teams: 'Teams', sharepoint: 'SharePoint', contacts: 'Contacts',
-    onenote: 'OneNote', planner: 'Planner', todo: 'To Do',
-    admin: 'Admin Center', account: 'My Account',
-  };
-
   // Admin sits behind the feature lock (see features/lock/featureLock.ts).
   function switchApp(app: AppId) {
     if (app === 'admin') withUnlock('Admin', () => setCurrentApp('admin'));
@@ -180,32 +179,32 @@ function AppShell() {
 
         {/* Teams */}
         <div className={`app-view${currentApp === 'teams' ? ' active' : ''}`} id="teamsView">
-          <PlaceholderView appName="Teams" phase="Phase 16" />
+          {currentApp === 'teams' && <TeamsView />}
         </div>
 
         {/* SharePoint */}
         <div className={`app-view${currentApp === 'sharepoint' ? ' active' : ''}`} id="sharepointView">
-          <PlaceholderView appName="SharePoint" phase="Phase 16" />
+          {currentApp === 'sharepoint' && <SharePointView />}
         </div>
 
         {/* Contacts */}
         <div className={`app-view${currentApp === 'contacts' ? ' active' : ''}`} id="contactsView">
-          <PlaceholderView appName="Contacts" phase="Phase 16" />
+          {currentApp === 'contacts' && <ContactsView />}
         </div>
 
         {/* OneNote */}
         <div className={`app-view${currentApp === 'onenote' ? ' active' : ''}`} id="onenoteView">
-          <PlaceholderView appName="OneNote" phase="Phase 16" />
+          {currentApp === 'onenote' && <OneNoteView />}
         </div>
 
         {/* Planner */}
         <div className={`app-view${currentApp === 'planner' ? ' active' : ''}`} id="plannerView">
-          <PlaceholderView appName="Planner" phase="Phase 16" />
+          {currentApp === 'planner' && <PlannerView />}
         </div>
 
         {/* To Do */}
         <div className={`app-view${currentApp === 'todo' ? ' active' : ''}`} id="todoView">
-          <PlaceholderView appName="To Do" phase="Phase 16" />
+          {currentApp === 'todo' && <TodoView />}
         </div>
 
         {/* Admin */}
@@ -215,7 +214,7 @@ function AppShell() {
 
         {/* My Account */}
         <div className={`app-view${currentApp === 'account' ? ' active' : ''}`} id="accountView">
-          <PlaceholderView appName={APP_NAMES.account} phase="Phase 15" />
+          {currentApp === 'account' && <MyAccountView />}
         </div>
       </div>
 
