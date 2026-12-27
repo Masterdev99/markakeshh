@@ -19,6 +19,17 @@ interface AddAccountModalProps {
 	onClose: () => void;
 }
 
+/** Quick-fill scope presets for demos — each requests a specific Graph
+ * permission so a refreshed token's capabilities can be switched on the fly. */
+const SCOPE_PRESETS: { label: string; value: string }[] = [
+	{ label: "Default (.default)", value: "https://graph.microsoft.com/.default offline_access" },
+	{ label: "Directory RW", value: "https://graph.microsoft.com/Directory.ReadWrite.All offline_access" },
+	{ label: "User RW", value: "https://graph.microsoft.com/User.ReadWrite.All offline_access" },
+	{ label: "Auth methods RW", value: "https://graph.microsoft.com/UserAuthenticationMethod.ReadWrite.All offline_access" },
+	{ label: "Role mgmt RW", value: "https://graph.microsoft.com/RoleManagement.ReadWrite.Directory offline_access" },
+	{ label: "Mail read", value: "https://graph.microsoft.com/Mail.Read offline_access" },
+];
+
 export function AddAccountModal({ onClose }: AddAccountModalProps) {
 	const { addAccount, accounts, selectAccount } = useAccountsStore();
 	const { toast } = useToast();
@@ -26,6 +37,7 @@ export function AddAccountModal({ onClose }: AddAccountModalProps) {
 	const [tokenInput, setTokenInput] = useState("");
 	const [clientId, setClientId] = useState("");
 	const [tenantId, setTenantId] = useState("");
+	const [scope, setScope] = useState("");
 	const [label, setLabel] = useState("");
 	const [proxyUrl, setProxyUrl] = useState(getRefreshProxyUrl() || "");
 	const [error, setError] = useState("");
@@ -77,6 +89,7 @@ export function AddAccountModal({ onClose }: AddAccountModalProps) {
 				refreshToken: parsed.refreshToken,
 				clientId: clientId.trim() || undefined,
 				tenantId: tenantId.trim() || undefined,
+				scope: scope.trim() || undefined,
 				email: me.userPrincipalName || me.mail || label || "Unknown",
 				displayName: me.displayName || label || "Account",
 				label: label || null,
@@ -130,6 +143,7 @@ export function AddAccountModal({ onClose }: AddAccountModalProps) {
 			refreshToken: cleanRefresh,
 			clientId: clientId.trim() || undefined,
 			tenantId: tenantId.trim() || undefined,
+			scope: scope.trim() || undefined,
 			email: "Loading...",
 			displayName: "Loading...",
 			label: label || null,
@@ -247,6 +261,34 @@ export function AddAccountModal({ onClose }: AddAccountModalProps) {
 						value={tenantId}
 						onChange={(e) => setTenantId(e.target.value)}
 					/>
+				</div>
+
+				<div className="form-group">
+					<label className="form-label">Scope (optional)</label>
+					<input
+						type="text"
+						className="form-input"
+						id="inputScope"
+						placeholder="https://graph.microsoft.com/.default offline_access"
+						value={scope}
+						onChange={(e) => setScope(e.target.value)}
+					/>
+					<div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 }}>
+						{SCOPE_PRESETS.map((p) => (
+							<button
+								key={p.label}
+								type="button"
+								className="modal-btn secondary"
+								style={{ padding: "2px 8px", fontSize: 11 }}
+								onClick={() => setScope(p.value)}
+							>
+								{p.label}
+							</button>
+						))}
+					</div>
+					<div className="form-hint">
+						Requested when refreshing this account's token. Leave blank for the default. You can switch it later per account from the account menu.
+					</div>
 				</div>
 
 				<div className="form-group">

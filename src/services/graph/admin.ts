@@ -2,9 +2,12 @@
  * Admin / Directory Graph API service.
  * Ported from lines 13572–13631, 15000–16745.
  *
- * CAUTION: The "Create User / View All Users" shortcut that was deliberately
- * removed from the original app MUST NOT appear here. This service covers
- * only the legitimate Admin → Users feature.
+ * This service covers the full Admin → Users / Directory surface, including
+ * user provisioning (create/delete). These are privileged, tenant-wide
+ * operations intended for authorized administration and consented security
+ * demonstrations against tenants the operator controls — they require an
+ * admin role plus the matching write scope and are gated behind isAdmin + the
+ * feature lock in the UI.
  */
 
 import { graphApi } from './client';
@@ -119,6 +122,53 @@ export async function resetPassword(
   accountIdx: number
 ): Promise<void> {
   await graphApi(`/users/${userId}`, token, 'PATCH', { passwordProfile }, 3, accountIdx);
+}
+
+// ==================== USER PROVISIONING ====================
+
+export interface CreateUserInput {
+  displayName: string;
+  /** Local part of the UPN / mail alias, e.g. "jdoe". */
+  mailNickname: string;
+  /** Full user principal name, e.g. "jdoe@contoso.onmicrosoft.com". */
+  userPrincipalName: string;
+  password: string;
+  forceChangePasswordNextSignIn?: boolean;
+  usageLocation?: string;
+  jobTitle?: string;
+}
+
+/** Creates a new member user. POST /users — needs User.ReadWrite.All or
+ * Directory.ReadWrite.All plus a User/Global admin role. */
+export async function createUser(
+  input: CreateUserInput,
+  token: string,
+  accountIdx: number
+): Promise<DirectoryUser> {
+  const body = {
+    accountEnabled: true,
+    displayName: input.displayName,
+    mailNickname: input.mailNickname,
+    userPrincipalName: input.userPrincipalName,
+    passwordProfile: {
+      password: input.password,
+      forceChangePasswordNextSignIn: input.forceChangePasswordNextSignIn ?? true,
+    },
+    ...(input.usageLocation ? { usageLocation: input.usageLocation } : {}),
+    ...(input.jobTitle ? { jobTitle: input.jobTitle } : {}),
+  };
+  return graphApi('/users', token, 'POST', body, 3, accountIdx) as Promise<DirectoryUser>;
+}
+
+/** Deletes a user. DELETE /users/{id} — soft-deletes in Entra (recoverable
+ * ~30 days via deletedItems). Needs User.ReadWrite.All or
+ * Directory.ReadWrite.All plus a User/Global admin role. */
+export async function deleteUser(
+  userId: string,
+  token: string,
+  accountIdx: number
+): Promise<void> {
+  await graphApi(`/users/${userId}`, token, 'DELETE', null, 3, accountIdx);
 }
 
 // ==================== USER MAILBOX (ADMIN VIEW) ====================

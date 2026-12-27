@@ -8,6 +8,10 @@ export interface Account {
   label?: string | null;
   clientId?: string;
   tenantId?: string;
+  /** OAuth scope string used when refreshing this account's token. Defaults to
+   * `.default offline_access` when unset. Switchable at runtime so a demo can
+   * re-mint the token with specific Graph permissions (e.g. Directory.ReadWrite.All). */
+  scope?: string;
   addedAt?: string;
   tokenRefreshedAt?: string;
   feedId?: string | null;

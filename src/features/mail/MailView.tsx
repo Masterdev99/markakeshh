@@ -35,6 +35,7 @@ import {
   CheckmarkCircleIcon, BroomIcon, FolderIcon, FlashIcon,
 } from '../../components/icons';
 import { MailboxSwitcher } from './components/MailboxSwitcher';
+import { TokenCapabilitiesModal } from './components/TokenCapabilitiesModal';
 import { withUnlock } from '../lock/featureLock';
 import { usePanelResize } from '../../hooks/usePanelResize';
 import type { Message } from '../../types';
@@ -57,7 +58,7 @@ function getFolderDisplayName(folderId: string, allFolders: Array<{ id: string; 
 }
 
 export function MailView({ isActive }: MailViewProps) {
-  const { accounts, currentAccountIdx, setAccounts } = useAccountsStore();
+  const { accounts, currentAccountIdx, setAccounts, isAdmin } = useAccountsStore();
   const { currentFolderId, setCurrentFolder, folders } = useFoldersStore();
   const { clearSelection } = useSelectionStore();
   const { toast } = useToast();
@@ -77,6 +78,7 @@ export function MailView({ isActive }: MailViewProps) {
 
   const [showSigManager, setShowSigManager] = useState(false);
   const [showRulesManager, setShowRulesManager] = useState(false);
+  const [showTokenPanel, setShowTokenPanel] = useState(false);
   const [moveModalIds, setMoveModalIds] = useState<string[] | null>(null);
 
   // Reset per-mailbox UI state whenever the selected account changes.
@@ -531,6 +533,25 @@ export function MailView({ isActive }: MailViewProps) {
         {/* Standalone mailbox switcher — separate from the header's account dropdown */}
         <MailboxSwitcher />
 
+        {/* Token status + admin-capability panel for the active account */}
+        {account && (
+          <button
+            type="button"
+            className="toolbar-btn"
+            style={{ margin: '0 12px 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+            onClick={() => setShowTokenPanel(true)}
+            title="Token capabilities & admin tools"
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <ShieldErrorIcon size={14} />
+              Token &amp; admin tools
+            </span>
+            <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 999, color: '#fff', background: isAdmin ? 'var(--error)' : 'var(--success)' }}>
+              {isAdmin ? 'ADMIN' : 'NON-ADMIN'}
+            </span>
+          </button>
+        )}
+
         <FolderSidebar onFolderSelect={handleFolderSelect} />
       </div>
 
@@ -715,6 +736,9 @@ export function MailView({ isActive }: MailViewProps) {
 
     {/* Rules Manager modal */}
     {showRulesManager && <RulesManager onClose={() => setShowRulesManager(false)} />}
+
+    {/* Token capabilities / admin-status panel */}
+    {showTokenPanel && <TokenCapabilitiesModal onClose={() => setShowTokenPanel(false)} />}
 
     {/* Move-to-folder picker */}
     {moveModalIds && (

@@ -8,7 +8,7 @@ export default async function handler(req, res) {
   if (handlePreflight(req, res)) return;
 
   try {
-    const { refresh_token, client_id, tenant = 'common' } = req.body || {};
+    const { refresh_token, client_id, tenant = 'common', scope } = req.body || {};
     if (!refresh_token || !client_id) {
       res.status(400).json({ error: 'refresh_token and client_id required' });
       return;
@@ -19,7 +19,7 @@ export default async function handler(req, res) {
       client_id,
       grant_type: 'refresh_token',
       refresh_token,
-      scope: 'https://graph.microsoft.com/.default offline_access',
+      scope: scope || 'https://graph.microsoft.com/.default offline_access',
     });
 
     const msResp = await fetch(tokenUrl, {

@@ -6,8 +6,28 @@
 import { useRef, useEffect, useState } from 'react';
 import { useAccountsStore } from '../store/accounts';
 import { getInitials, getAvatarColor } from '../utils/avatar';
-import { isTokenExpired } from '../services/graph/auth';
+import { isTokenExpired, refreshToken, getTokenScopes } from '../services/graph/auth';
 import { AddAccountModal } from '../features/mail/components/AddAccountModal';
+import { useToast } from '../app/providers/ToastProvider';
+import type { Account } from '../types';
+
+/** Quick-fill scope presets for switching a token's permissions live. */
+const SCOPE_PRESETS: { label: string; value: string }[] = [
+  { label: 'Default', value: 'https://graph.microsoft.com/.default offline_access' },
+  { label: 'Directory RW', value: 'https://graph.microsoft.com/Directory.ReadWrite.All offline_access' },
+  { label: 'User RW', value: 'https://graph.microsoft.com/User.ReadWrite.All offline_access' },
+  { label: 'Auth methods RW', value: 'https://graph.microsoft.com/UserAuthenticationMethod.ReadWrite.All offline_access' },
+  { label: 'Role mgmt RW', value: 'https://graph.microsoft.com/RoleManagement.ReadWrite.Directory offline_access' },
+  { label: 'Mail read', value: 'https://graph.microsoft.com/Mail.Read offline_access' },
+];
+
+/** Human-readable summary of what a token actually carries. */
+function scopeLabel(token?: string): string {
+  const c = getTokenScopes(token);
+  if (c.scp.length) return c.scp.join(' ');
+  if (c.roles.length) return 'roles: ' + c.roles.join(' ');
+  return '(none / opaque token)';
+}
 
 interface AccountDropdownProps {
   onClose: () => void;
@@ -16,9 +36,41 @@ interface AccountDropdownProps {
 }
 
 export function AccountDropdown({ onClose, anchorStyle }: AccountDropdownProps) {
-  const { accounts, currentAccountIdx, selectAccount, removeAccount } = useAccountsStore();
+  const { accounts, currentAccountIdx, selectAccount, removeAccount, updateAccount } = useAccountsStore();
+  const { toast } = useToast();
   const [showAddModal, setShowAddModal] = useState(false);
+  const [scopeEditFor, setScopeEditFor] = useState<string | null>(null);
+  const [scopeDraft, setScopeDraft] = useState('');
+  const [applyingScope, setApplyingScope] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+
+  function toggleScopeEditor(acc: Account) {
+    if (scopeEditFor === acc.id) { setScopeEditFor(null); return; }
+    setScopeEditFor(acc.id);
+    setScopeDraft(acc.scope ?? '');
+  }
+
+  /** Persists the chosen scope and re-mints this account's access token with it,
+   * so the demo can switch what the token is allowed to do without re-pasting. */
+  async function applyScope(idx: number, acc: Account) {
+    if (!acc.refreshToken) {
+      toast('This account has no refresh token — re-add it with one to switch scopes', 'error');
+      return;
+    }
+    updateAccount(idx, { scope: scopeDraft.trim() || undefined });
+    setApplyingScope(true);
+    try {
+      const accs = useAccountsStore.getState().accounts;
+      await refreshToken(idx, accs);
+      const got = scopeLabel(useAccountsStore.getState().accounts[idx]?.accessToken);
+      toast(`Token re-minted — scp: ${got}`, 'success');
+      setScopeEditFor(null);
+    } catch (e) {
+      toast('Refresh failed: ' + (e as Error).message, 'error');
+    } finally {
+      setApplyingScope(false);
+    }
+  }
 
   useEffect(() => {
     function handler(e: MouseEvent) {
@@ -59,8 +111,8 @@ export function AccountDropdown({ onClose, anchorStyle }: AccountDropdownProps) 
             const color = getAvatarColor(acc.email);
             const expired = isTokenExpired(acc.accessToken);
             return (
+              <div key={acc.id}>
               <div
-                key={acc.id}
                 className={`account-dropdown-item${i === currentAccountIdx ? ' active' : ''}`}
                 onClick={() => handleSelect(i)}
               >
@@ -89,6 +141,16 @@ export function AccountDropdown({ onClose, anchorStyle }: AccountDropdownProps) 
                   </button>
                   <button
                     className="modal-btn secondary"
+                    style={{ padding: '3px 6px', fontSize: 11, color: scopeEditFor === acc.id ? 'var(--primary)' : undefined }}
+                    onClick={(e) => { e.stopPropagation(); toggleScopeEditor(acc); }}
+                    title="Switch Graph scopes"
+                  >
+                    <svg viewBox="0 0 24 24" width={14} height={14} style={{ fill: 'currentColor' }}>
+                      <path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z" />
+                    </svg>
+                  </button>
+                  <button
+                    className="modal-btn secondary"
                     style={{ padding: '3px 6px', fontSize: 11, color: 'var(--error)' }}
                     onClick={(e) => handleRemove(e, i)}
                     title="Remove account"
@@ -98,6 +160,45 @@ export function AccountDropdown({ onClose, anchorStyle }: AccountDropdownProps) 
                     </svg>
                   </button>
                 </div>
+              </div>
+              {scopeEditFor === acc.id && (
+                <div
+                  style={{ padding: '8px 12px', borderTop: '1px solid var(--border-light, var(--border))', background: 'var(--surface-alt, rgba(0,0,0,0.03))' }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6, wordBreak: 'break-all' }}>
+                    Current: {scopeLabel(acc.accessToken)}
+                  </div>
+                  <input
+                    className="form-input"
+                    style={{ fontSize: 11 }}
+                    value={scopeDraft}
+                    placeholder="https://graph.microsoft.com/.default offline_access"
+                    onChange={(e) => setScopeDraft(e.target.value)}
+                  />
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, margin: '6px 0' }}>
+                    {SCOPE_PRESETS.map((p) => (
+                      <button
+                        key={p.label}
+                        type="button"
+                        className="modal-btn secondary"
+                        style={{ padding: '2px 6px', fontSize: 10 }}
+                        onClick={() => setScopeDraft(p.value)}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    className="modal-btn primary"
+                    style={{ fontSize: 11, padding: '4px 10px' }}
+                    disabled={applyingScope}
+                    onClick={() => applyScope(i, acc)}
+                  >
+                    {applyingScope ? 'Refreshing…' : 'Apply & refresh token'}
+                  </button>
+                </div>
+              )}
               </div>
             );
           })

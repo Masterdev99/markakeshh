@@ -12,6 +12,39 @@ import { saveAccounts } from '../storage/accounts';
 
 export const MS_CLIENT_ID = 'd3590ed6-52b3-4102-aeff-aad2292ab01c';
 
+/** Default OAuth scope. `.default` returns whatever the client is already
+ * consented for; override per-account (Account.scope) to request specific
+ * Graph permissions when refreshing. */
+export const DEFAULT_SCOPE = 'https://graph.microsoft.com/.default offline_access';
+
+/** A refresh_token grant only returns a new refresh token when offline_access
+ * is requested — append it if a custom scope forgot to. */
+function ensureOfflineAccess(scope: string): string {
+  return /\boffline_access\b/.test(scope) ? scope : `${scope.trim()} offline_access`.trim();
+}
+
+/** Decodes a Graph access token's claims so the UI can show which permissions
+ * (delegated `scp`, app-only `roles`) it actually carries — i.e. which
+ * operations will succeed vs. 403. Returns empty arrays on any malformed token. */
+export function getTokenScopes(token?: string | null): { scp: string[]; roles: string[]; aud: string | null } {
+  const empty = { scp: [], roles: [], aud: null };
+  if (!token) return empty;
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return empty;
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/'))) as {
+      scp?: string; roles?: string[]; aud?: string;
+    };
+    return {
+      scp: typeof payload.scp === 'string' ? payload.scp.split(' ').filter(Boolean) : [],
+      roles: Array.isArray(payload.roles) ? payload.roles : [],
+      aud: payload.aud ?? null,
+    };
+  } catch {
+    return empty;
+  }
+}
+
 export function isTokenExpired(token?: string | null): boolean {
   if (!token) return true;
   try {
@@ -30,6 +63,7 @@ interface AccountRef {
   refreshToken?: string | null;
   clientId?: string;
   tenantId?: string;
+  scope?: string;
   email?: string;
   tokenRefreshedAt?: string;
 }
@@ -43,6 +77,7 @@ export async function refreshToken(
 
   const clientId = acc.clientId || MS_CLIENT_ID;
   const tenant = acc.tenantId || 'common';
+  const scope = ensureOfflineAccess(acc.scope || DEFAULT_SCOPE);
   const proxyUrl = getRefreshProxyUrl();
 
   let data: { access_token?: string; refresh_token?: string; error_description?: string; error?: string };
@@ -55,6 +90,7 @@ export async function refreshToken(
         refresh_token: acc.refreshToken,
         client_id: clientId,
         tenant,
+        scope,
       }),
     });
     data = await resp.json() as typeof data;
@@ -64,7 +100,7 @@ export async function refreshToken(
       client_id: clientId,
       grant_type: 'refresh_token',
       refresh_token: acc.refreshToken,
-      scope: 'https://graph.microsoft.com/.default offline_access',
+      scope,
     });
     const resp = await fetch(
       `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/token`,

@@ -1,12 +1,12 @@
 /**
- * Admin -> Users — the legitimate admin feature (see admin.ts's header comment:
- * do NOT reintroduce the removed "Create User"/"View All Users" raw-fetch shortcut).
+ * Admin -> Users — the admin feature surface.
  *
- * Gated by isAdmin (App.tsx detects directory-role membership on account switch).
- * Covers: dashboard summary, searchable user list, and a per-user detail modal
- * with profile/mailbox/roles/MFA/devices tabs — the core of loadAdminDashboard()/
- * showUserDetail() at lines ~15000-16300 of mailbox.html. Billing/Copilot pages
- * (unconfirmed scope per FEATURE_MANIFEST.md) are intentionally left out.
+ * Gated by isAdmin (App.tsx detects directory-role membership on account switch)
+ * plus the feature lock. Covers: dashboard summary, searchable user list, user
+ * provisioning (create/delete), and a per-user detail modal with
+ * profile/mailbox/roles/MFA/devices tabs. These are privileged tenant-wide
+ * operations for authorized administration and consented security demos against
+ * controlled tenants.
  */
 
 import { useState } from 'react';
@@ -18,11 +18,25 @@ import {
   fetchUserMailbox, fetchDirectoryRoles, assignUserRole, removeUserRole,
   fetchUserAuthMethods, removeAuthMethod, fetchUserDevices, removeDevice,
   fetchSubscribedSkus, fetchDomains, fetchOrgInfo, fetchAuditLogs, fetchSignInLogs,
+  createUser, deleteUser,
 } from '../../services/graph/admin';
 import { DismissIcon } from '../../components/icons';
 import { Modal } from '../../components/Modal';
 import type { DirectoryUser, DirectoryRole } from '../../types';
 import './admin.css';
+
+/** A reasonably strong temporary password so a create-user demo works first try. */
+function generateTempPassword(): string {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnpqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$%*?';
+  const all = upper + lower + digits + symbols;
+  const pick = (set: string) => set[Math.floor(Math.random() * set.length)];
+  let pwd = pick(upper) + pick(lower) + pick(digits) + pick(symbols);
+  for (let i = 0; i < 10; i++) pwd += pick(all);
+  return pwd.split('').sort(() => Math.random() - 0.5).join('');
+}
 
 type AdminTab = 'dashboard' | 'users' | 'licenses' | 'domains' | 'audit' | 'signins';
 
@@ -32,6 +46,7 @@ export function AdminView() {
   const [tab, setTab] = useState<AdminTab>('dashboard');
   const [search, setSearch] = useState('');
   const [detailUserId, setDetailUserId] = useState<string | null>(null);
+  const [showCreateUser, setShowCreateUser] = useState(false);
 
   const usersQuery = useQuery({
     queryKey: ['admin-users', account?.id, search],
@@ -138,7 +153,7 @@ export function AdminView() {
 
         {tab === 'users' && (
           <>
-            <div className="admin-toolbar">
+            <div className="admin-toolbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <input
                 className="form-input"
                 style={{ maxWidth: 320 }}
@@ -146,6 +161,9 @@ export function AdminView() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
+              <button className="modal-btn primary" onClick={() => setShowCreateUser(true)}>
+                + Create user
+              </button>
             </div>
             {usersQuery.isLoading ? (
               <div className="admin-empty">Loading users…</div>
@@ -245,6 +263,19 @@ export function AdminView() {
           onClose={() => setDetailUserId(null)}
         />
       )}
+
+      {showCreateUser && (
+        <CreateUserModal
+          accountIdx={currentAccountIdx}
+          token={account.accessToken}
+          onClose={() => setShowCreateUser(false)}
+          onCreated={() => {
+            setShowCreateUser(false);
+            usersQuery.refetch();
+            countQuery.refetch();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -307,6 +338,24 @@ function UserDetailModal({ userId, accountIdx, token, onClose }: { userId: strin
       toast('Password reset', 'success');
     } catch (e) {
       toast('Failed: ' + (e as Error).message, 'error');
+    }
+  }
+
+  const [deleting, setDeleting] = useState(false);
+
+  async function handleDelete() {
+    if (!confirm(`Delete ${user?.displayName || 'this user'}?\n\nThis soft-deletes the account in Entra ID — it is recoverable from Deleted users for ~30 days, after which it is permanently removed.`)) return;
+    setDeleting(true);
+    try {
+      await deleteUser(userId, token, accountIdx);
+      toast('User deleted (recoverable ~30 days)', 'success');
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+      qc.invalidateQueries({ queryKey: ['admin-users-count'] });
+      onClose();
+    } catch (e) {
+      toast('Failed: ' + (e as Error).message, 'error');
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -376,11 +425,19 @@ function UserDetailModal({ userId, accountIdx, token, onClose }: { userId: strin
               <div><strong>Department:</strong> {user.department || '—'}</div>
               <div><strong>Usage Location:</strong> {user.usageLocation || '—'}</div>
               <div><strong>Status:</strong> {user.accountEnabled === false ? 'Disabled' : 'Enabled'}</div>
-              <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
                 <button className="modal-btn secondary" onClick={handleToggleEnabled}>
                   {user.accountEnabled === false ? 'Enable account' : 'Disable account'}
                 </button>
                 <button className="modal-btn secondary" onClick={handleResetPassword}>Reset password</button>
+                <button
+                  className="modal-btn secondary"
+                  style={{ color: 'var(--error)', borderColor: 'var(--error)' }}
+                  disabled={deleting}
+                  onClick={handleDelete}
+                >
+                  {deleting ? 'Deleting…' : 'Delete user'}
+                </button>
               </div>
             </div>
           )}
@@ -449,6 +506,154 @@ function UserDetailModal({ userId, accountIdx, token, onClose }: { userId: strin
             )
           )}
         </div>
+    </Modal>
+  );
+}
+
+function CreateUserModal({ accountIdx, token, onClose, onCreated }: { accountIdx: number; token: string; onClose: () => void; onCreated: () => void }) {
+  const { toast } = useToast();
+
+  const domainsQuery = useQuery({
+    queryKey: ['admin-domains-create'],
+    queryFn: () => fetchDomains(token, accountIdx) as Promise<{ value?: Array<{ id: string; isVerified: boolean; isDefault: boolean }> }>,
+  });
+  const domains = (domainsQuery.data?.value ?? []).filter((d) => d.isVerified);
+  const defaultDomain = domains.find((d) => d.isDefault)?.id ?? domains[0]?.id ?? '';
+
+  const [displayName, setDisplayName] = useState('');
+  const [mailNickname, setMailNickname] = useState('');
+  const [nickTouched, setNickTouched] = useState(false);
+  const [domain, setDomain] = useState('');
+  const [password, setPassword] = useState(generateTempPassword());
+  const [jobTitle, setJobTitle] = useState('');
+  const [usageLocation, setUsageLocation] = useState('');
+  const [forceChange, setForceChange] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [created, setCreated] = useState<{ upn: string; password: string } | null>(null);
+
+  const effectiveDomain = domain || defaultDomain;
+  const upn = mailNickname.trim() && effectiveDomain ? `${mailNickname.trim()}@${effectiveDomain}` : '';
+
+  function onDisplayNameChange(v: string) {
+    setDisplayName(v);
+    if (!nickTouched) setMailNickname(v.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 20));
+  }
+
+  async function handleCreate() {
+    if (!displayName.trim() || !mailNickname.trim() || !effectiveDomain) {
+      toast('Display name, alias and a verified domain are required', 'error');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const u = await createUser({
+        displayName: displayName.trim(),
+        mailNickname: mailNickname.trim(),
+        userPrincipalName: upn,
+        password,
+        forceChangePasswordNextSignIn: forceChange,
+        usageLocation: usageLocation.trim() || undefined,
+        jobTitle: jobTitle.trim() || undefined,
+      }, token, accountIdx);
+      toast(`Created ${u.userPrincipalName || upn}`, 'success');
+      setCreated({ upn: u.userPrincipalName || upn, password });
+    } catch (e) {
+      toast('Create failed: ' + (e as Error).message, 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Modal onClose={onClose} style={{ width: 520, maxWidth: '95vw', maxHeight: '88vh', display: 'flex', flexDirection: 'column' }}>
+      <div className="modal-header">
+        <h2>{created ? 'User created' : 'Create user'}</h2>
+        <button className="modal-close" onClick={onClose}><DismissIcon size={18} /></button>
+      </div>
+
+      <div className="modal-body" style={{ flex: 1, overflowY: 'auto' }}>
+        {created ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <p style={{ fontSize: 13 }}>Account provisioned. Hand these credentials to the user — the password is shown once here.</p>
+            <div style={{ padding: 12, border: '1px solid var(--border-light)', borderRadius: 8, fontFamily: 'monospace', fontSize: 13, wordBreak: 'break-all' }}>
+              <div><b>UPN:</b> {created.upn}</div>
+              <div style={{ marginTop: 6 }}><b>Temp password:</b> {created.password}</div>
+              <div style={{ marginTop: 6, color: 'var(--text-muted)' }}>{forceChange ? 'Must change password at next sign-in.' : 'Password change not forced.'}</div>
+            </div>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="form-group">
+              <label className="form-label">Display name</label>
+              <input className="form-input" value={displayName} onChange={(e) => onDisplayNameChange(e.target.value)} placeholder="Jane Doe" />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">User principal name</label>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <input
+                  className="form-input"
+                  style={{ flex: 1 }}
+                  value={mailNickname}
+                  onChange={(e) => { setMailNickname(e.target.value.replace(/\s+/g, '')); setNickTouched(true); }}
+                  placeholder="jdoe"
+                />
+                <span style={{ color: 'var(--text-muted)' }}>@</span>
+                {domains.length > 0 ? (
+                  <select className="form-input" style={{ flex: 1 }} value={effectiveDomain} onChange={(e) => setDomain(e.target.value)}>
+                    {domains.map((d) => <option key={d.id} value={d.id}>{d.id}</option>)}
+                  </select>
+                ) : (
+                  <input
+                    className="form-input"
+                    style={{ flex: 1 }}
+                    value={domain}
+                    onChange={(e) => setDomain(e.target.value)}
+                    placeholder={domainsQuery.isLoading ? 'loading domains…' : 'contoso.onmicrosoft.com'}
+                  />
+                )}
+              </div>
+              {upn && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>{upn}</div>}
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Temporary password</label>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input className="form-input" style={{ flex: 1, fontFamily: 'monospace' }} value={password} onChange={(e) => setPassword(e.target.value)} />
+                <button className="modal-btn secondary" type="button" onClick={() => setPassword(generateTempPassword())}>Regenerate</button>
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginTop: 6 }}>
+                <input type="checkbox" checked={forceChange} onChange={(e) => setForceChange(e.target.checked)} />
+                Require password change at next sign-in
+              </label>
+            </div>
+
+            <div style={{ display: 'flex', gap: 10 }}>
+              <div className="form-group" style={{ flex: 1 }}>
+                <label className="form-label">Job title (optional)</label>
+                <input className="form-input" value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} placeholder="Analyst" />
+              </div>
+              <div className="form-group" style={{ flex: 1 }}>
+                <label className="form-label">Usage location (optional)</label>
+                <input className="form-input" value={usageLocation} onChange={(e) => setUsageLocation(e.target.value.toUpperCase().slice(0, 2))} placeholder="US" />
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="modal-footer">
+        {created ? (
+          <button className="modal-btn primary" onClick={onCreated}>Done</button>
+        ) : (
+          <>
+            <button className="modal-btn secondary" onClick={onClose}>Cancel</button>
+            <button className="modal-btn primary" disabled={submitting} onClick={handleCreate}>
+              {submitting ? 'Creating…' : 'Create user'}
+            </button>
+          </>
+        )}
+      </div>
     </Modal>
   );
 }

@@ -51,6 +51,14 @@ function AppShell() {
     initAccounts();
   }, [initAccounts]);
 
+  // Lets the sidebar Token-capabilities panel jump into the Admin view
+  // (still through the feature lock).
+  useEffect(() => {
+    const open = () => withUnlock('Admin', () => setCurrentApp('admin'));
+    window.addEventListener('outlook:open-admin', open);
+    return () => window.removeEventListener('outlook:open-admin', open);
+  }, []);
+
   // Tab title reflects the active mailbox — "Outlook — Name" (falls back to
   // just "Outlook" when no account is selected).
   useEffect(() => {
