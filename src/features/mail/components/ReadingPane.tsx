@@ -7,16 +7,17 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAccountsStore } from '../../../store/accounts';
 import { fetchMessage, fetchAttachments } from '../../../services/graph/messages';
-import { sanitizeHtml } from '../../../utils/sanitize';
+import { sanitizeHtml, hasBlockedImages, escHtml } from '../../../utils/sanitize';
 import { formatFullDate, formatFileSize, formatRecipient, base64ToBlob, getFileExtension } from '../../../utils/format';
 import { getInitials, getAvatarColor } from '../../../utils/avatar';
 import { useCidImagePatch, applyCidPatch, blankCidRefs } from '../hooks/useCidImagePatch';
 import {
   ReplyIcon, ReplyAllIcon, ForwardIcon, DeleteIcon, ArchiveIcon, CheckmarkCircleIcon,
-  FlagIcon, AttachIcon, DocumentIcon,
+  FlagIcon, AttachIcon, DocumentIcon, DismissIcon,
 } from '../../../components/icons';
 import { FileTypeIcon, getFileIconKind } from '../../../components/fileTypeIcons';
 import type { Attachment, Recipient } from '../../../types';
@@ -94,6 +95,10 @@ export function ReadingPane({
   // against, at the cost of an extra innerHTML write on every effect run.
   const [cidPatched, setCidPatched] = useState<{ id: string; html: string } | null>(null);
   const [previewAttachment, setPreviewAttachment] = useState<Attachment | null>(null);
+  // Remote images start blocked (tracking-pixel / IP-leak protection); the
+  // reader reveals them per-message. Lightbox shows a clicked body image large.
+  const [showRemoteImages, setShowRemoteImages] = useState(false);
+  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
 
   const { data: message, isLoading: msgLoading, error: msgError } = useQuery({
     queryKey: ['message', account?.id, messageId],
@@ -123,9 +128,16 @@ export function ReadingPane({
     const content = message?.body?.content;
     if (!content) return '';
     return message?.body?.contentType === 'html'
-      ? sanitizeHtml(content)
-      : `<pre style="white-space:pre-wrap;font-family:inherit">${content}</pre>`;
-  }, [message?.body?.content, message?.body?.contentType]);
+      ? sanitizeHtml(content, { allowRemoteImages: showRemoteImages })
+      : `<pre style="white-space:pre-wrap;font-family:inherit">${escHtml(content)}</pre>`;
+  }, [message?.body?.content, message?.body?.contentType, showRemoteImages]);
+
+  // Reset per-message view state when switching messages, so a new mail starts
+  // with images blocked and no stale lightbox open.
+  useEffect(() => {
+    setShowRemoteImages(false);
+    setLightboxSrc(null);
+  }, [messageId]);
 
   // Resolve CID images into React state — never mutate the rendered DOM
   // directly (see useCidImagePatch's doc comment for why that silently
@@ -175,6 +187,20 @@ export function ReadingPane({
   // previously-read message simply doesn't match and is ignored, so switching
   // messages can't briefly show the wrong body.
   const renderedBodyHtml = (cidPatched?.id === messageId ? cidPatched.html : null) ?? blankCidRefs(bodyHtml);
+  const remoteImagesBlocked = hasBlockedImages(bodyHtml);
+
+  // Click-to-enlarge for images inside the email body. Delegated off the body
+  // container so it covers inline (cid→data) and revealed remote images alike.
+  // Blocked placeholders and tracking-pixel-sized images are ignored.
+  function handleBodyClick(e: ReactMouseEvent<HTMLDivElement>) {
+    const el = e.target as HTMLElement;
+    if (el.tagName !== 'IMG') return;
+    const img = el as HTMLImageElement;
+    if (img.dataset.blockedSrc) return;
+    const src = img.currentSrc || img.src;
+    if (!src || img.naturalWidth <= 1) return;
+    setLightboxSrc(src);
+  }
 
   function handleDownload(att: Attachment) {
     if (!att.contentBytes) return;
@@ -290,10 +316,21 @@ export function ReadingPane({
                   </div>
                 )}
 
+                {/* Remote-image privacy banner */}
+                {remoteImagesBlocked && !showRemoteImages && (
+                  <div className="remote-images-banner">
+                    <span>Remote images are blocked to protect your privacy.</span>
+                    <button type="button" onClick={() => setShowRemoteImages(true)}>
+                      Show images
+                    </button>
+                  </div>
+                )}
+
                 {/* Email body */}
                 <div
                   id="emailBody"
                   className="email-body"
+                  onClick={handleBodyClick}
                   dangerouslySetInnerHTML={{ __html: renderedBodyHtml }}
                 />
               </div>
@@ -317,6 +354,20 @@ export function ReadingPane({
           onClose={() => setPreviewAttachment(null)}
           onDownload={handleDownload}
         />
+      )}
+
+      {lightboxSrc && (
+        <div
+          className="image-lightbox"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxSrc(null)}
+        >
+          <button className="image-lightbox-close" onClick={() => setLightboxSrc(null)} title="Close">
+            <DismissIcon size={20} />
+          </button>
+          <img src={lightboxSrc} alt="" onClick={(e) => e.stopPropagation()} />
+        </div>
       )}
     </div>
   );

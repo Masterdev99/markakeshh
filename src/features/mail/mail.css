@@ -1318,3 +1318,68 @@
   to { transform: rotate(360deg); }
 }
 
+
+/* ── Remote-image privacy banner (reading pane) ───────────────────────────── */
+.remote-images-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px 0;
+  padding: 8px 12px;
+  background: var(--surface-alt, rgba(0, 0, 0, 0.04));
+  border: 1px solid var(--border-light, var(--border));
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.remote-images-banner span { flex: 1; }
+.remote-images-banner button {
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  background: var(--surface, #fff);
+  color: var(--primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.remote-images-banner button:hover { background: var(--surface-alt, rgba(0, 0, 0, 0.04)); }
+
+/* ── Body-image lightbox ──────────────────────────────────────────────────── */
+.email-body img { cursor: zoom-in; }
+.image-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  background: rgba(0, 0, 0, 0.8);
+  cursor: zoom-out;
+}
+.image-lightbox img {
+  max-width: 92vw;
+  max-height: 92vh;
+  object-fit: contain;
+  border-radius: 4px;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
+  cursor: default;
+}
+.image-lightbox-close {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+  cursor: pointer;
+}
+.image-lightbox-close:hover { background: rgba(255, 255, 255, 0.3); }

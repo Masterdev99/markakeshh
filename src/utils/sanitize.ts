@@ -2,37 +2,33 @@
  * Sanitizes HTML email bodies before rendering.
  *
  * SECURITY-CRITICAL: This is the XSS boundary for rendering third-party HTML
- * email content. Port faithfully — do NOT simplify the allowlist logic.
- * Based on the original sanitizeHtml() at lines 13274–13344.
+ * email content. It is rendered via dangerouslySetInnerHTML, so anything that
+ * survives here runs in the app's own origin.
+ *
+ * Implementation: DOMPurify (a mature, audited allowlist sanitizer) rather
+ * than a hand-rolled walker. On top of DOMPurify's defaults we add, via hooks:
+ *   1. `<base href>` resolution — DOMPurify strips <base>, so relative
+ *      link/image URLs would otherwise resolve against THIS app's origin.
+ *   2. Stripping `position` / `z-index` from inline styles — an email that
+ *      sets position:fixed/sticky escapes normal flow and can paint over the
+ *      app's own chrome (menus, buttons, the list/reading-pane resizer).
+ *      (`<style>` is forbidden entirely for the same reason — see FORBID_TAGS.)
+ *   3. Safe link targets — target=_blank + rel=noopener noreferrer.
+ *   4. Remote-image blocking (opt-out) — http(s) <img> are neutralised and
+ *      their real URL parked on data-blocked-src, so tracking pixels don't
+ *      fire and the sender doesn't learn the reader's IP on open. Inline
+ *      cid:/data: images are left alone. The reader reveals remote images
+ *      per-message via a "Show images" control (see hasBlockedImages()).
  */
 
-const FORBIDDEN_TAGS = new Set([
-  'script', 'style', 'iframe', 'frame', 'frameset', 'object', 'embed',
-  'applet', 'base', 'form', 'input', 'button', 'select', 'textarea',
-  'link', 'meta', 'svg', 'math', 'xml', 'xmp', 'template', 'slot', 'portal',
-]);
-
-const SAFE_ATTRS = new Set([
-  'href', 'src', 'alt', 'title', 'width', 'height', 'align', 'valign',
-  'border', 'cellpadding', 'cellspacing', 'colspan', 'rowspan', 'scope',
-  'class', 'id', 'style', 'dir', 'lang', 'face', 'size', 'color',
-  'bgcolor', 'background', 'target', 'rel', 'type', 'name', 'charset',
-  'start', 'reversed', 'value', 'media', 'cite', 'datetime', 'abbr',
-  'axis', 'headers', 'nowrap', 'rules', 'frame', 'summary', 'span', 'data',
-]);
-
-// Attributes whose values must never contain javascript: or data: URIs
-const URL_ATTRS = new Set(['href', 'src', 'action', 'background', 'lowsrc', 'dynsrc']);
+import DOMPurify from 'dompurify';
 
 // CSS properties stripped from inline `style` attributes. `position` lets an
-// email set position:fixed/sticky with an inline style attribute, which
-// escapes normal document flow and paints relative to the viewport instead
-// of its actual container — a stray element from an email body can end up
-// covering real app chrome (menus, buttons, the message-list/reading-pane
-// resizer) regardless of DOM nesting. `z-index` only matters paired with a
-// positioning scheme, so stripping both closes the escape rather than just
-// making it harder to trigger. Ordinary formatting (colors, fonts, borders,
-// table/box layout) never needs either property.
+// email set position:fixed/sticky, escaping normal document flow and painting
+// relative to the viewport — a stray element from an email body could end up
+// covering real app chrome regardless of DOM nesting. `z-index` only matters
+// paired with a positioning scheme, so stripping both closes the escape.
+// Ordinary formatting (colors, fonts, borders, table/box layout) needs neither.
 const FORBIDDEN_STYLE_PROPS = new Set(['position', 'z-index']);
 
 function sanitizeStyleValue(value: string): string {
@@ -45,88 +41,109 @@ function sanitizeStyleValue(value: string): string {
     .join(';');
 }
 
-function cleanNode(node: Node, baseHref: string | null): void {
-  const toRemove: Node[] = [];
-  for (const child of Array.from(node.childNodes)) {
-    if (child.nodeType === Node.ELEMENT_NODE) {
-      const el = child as Element;
-      const tag = el.tagName.toLowerCase();
+// A 1x1 transparent GIF — stands in for a blocked remote image so the layout
+// doesn't show a broken-image icon. The real URL lives on data-blocked-src
+// until the reader opts to load it.
+const BLANK_PIXEL =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
 
-      if (FORBIDDEN_TAGS.has(tag)) {
-        toRemove.push(child);
-        continue;
-      }
+const REMOTE_URL_RE = /^https?:\/\//i;
 
-      // Strip forbidden attributes
-      const attrNames = Array.from(el.attributes).map((a) => a.name);
-      for (const attr of attrNames) {
-        const lattr = attr.toLowerCase();
-        if (!SAFE_ATTRS.has(lattr) || lattr.startsWith('on')) {
-          el.removeAttribute(attr);
-          continue;
-        }
-        if (URL_ATTRS.has(lattr)) {
-          const raw = el.getAttribute(attr) || '';
-          const val = raw.trim().toLowerCase().replace(/[\x00-\x20]+/g, '');
-          // Allow cid: (inline images), http(s):, mailto:, tel:, relative paths
-          if (/^(javascript|vbscript|data|file):/i.test(val)) {
-            el.removeAttribute(attr);
-          } else if (baseHref && raw && !/^([a-z][a-z0-9+.-]*:|#|\/\/)/i.test(raw)) {
-            // The original email relied on a <base href> to resolve this
-            // relative URL — that tag is stripped for safety, so resolve it
-            // here instead, or the link/image would silently point at this
-            // app's own origin (a broken link) rather than the sender's site.
-            try {
-              el.setAttribute(attr, new URL(raw, baseHref).href);
-            } catch { /* leave as-is if unresolvable */ }
-          }
-        }
-        if (lattr === 'style') {
-          el.setAttribute(attr, sanitizeStyleValue(el.getAttribute(attr) || ''));
+// Per-call state read by the hooks below. Safe because JS is single-threaded
+// and these are set immediately before the synchronous DOMPurify.sanitize()
+// call and cleared immediately after.
+let currentBaseHref: string | null = null;
+let currentAllowRemoteImages = false;
+
+DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  const el = node as Element;
+  const tag = el.tagName?.toLowerCase();
+
+  // (1) Resolve relative href/src against the captured <base href>.
+  if (currentBaseHref) {
+    for (const attr of ['href', 'src'] as const) {
+      const raw = el.getAttribute(attr);
+      if (raw && !/^([a-z][a-z0-9+.-]*:|#|\/\/)/i.test(raw)) {
+        try {
+          el.setAttribute(attr, new URL(raw, currentBaseHref).href);
+        } catch {
+          /* leave as-is if unresolvable */
         }
       }
-
-      // Force external links to open safely
-      if (tag === 'a') {
-        el.setAttribute('target', '_blank');
-        el.setAttribute('rel', 'noopener noreferrer');
-      }
-
-      cleanNode(child, baseHref);
     }
   }
-  toRemove.forEach((n) => n.parentNode?.removeChild(n));
-}
 
-export function sanitizeHtml(html: string): string {
-  // Allowlist-based sanitization using DOMParser so we work on a real DOM,
-  // not regex-hacked strings. This catches nested/malformed markup that
-  // regex cannot reliably handle.
-  let doc: Document;
-  try {
-    doc = new DOMParser().parseFromString(html, 'text/html');
-  } catch (_e) {
-    // DOMParser unavailable — fall back to aggressive regex strip
-    return html
-      .replace(/<(script|style|iframe|object|embed|form|base|link|meta)[^>]*>[\s\S]*?<\/\1>/gi, '')
-      .replace(/<(script|style|iframe|object|embed|form|base|link|meta)[^>]*\/?>/gi, '')
-      .replace(/\bon\w+\s*=\s*(['"])[^'"]*\1/gi, '')
-      .replace(/\bon\w+\s*=[^\s>]*/gi, '');
+  // (2) Strip positioning from inline styles.
+  if (el.hasAttribute('style')) {
+    el.setAttribute('style', sanitizeStyleValue(el.getAttribute('style') || ''));
   }
 
-  // Capture <base href> before it's discarded (only doc.body is kept below)
-  // so relative links/images that depended on it can still resolve correctly
-  // instead of silently pointing at this app's own origin.
-  const rawBase = doc.head.querySelector('base')?.getAttribute('href')?.trim() || null;
-  const baseHref = rawBase && /^https?:\/\//i.test(rawBase) ? rawBase : null;
+  // (3) Force external links to open safely.
+  if (tag === 'a') {
+    el.setAttribute('target', '_blank');
+    el.setAttribute('rel', 'noopener noreferrer');
+  }
 
-  cleanNode(doc.body, baseHref);
-  return doc.body.innerHTML;
+  // (4) Block remote images by default.
+  if (tag === 'img' && !currentAllowRemoteImages) {
+    const src = el.getAttribute('src') || '';
+    if (REMOTE_URL_RE.test(src)) {
+      el.setAttribute('data-blocked-src', src);
+      el.setAttribute('src', BLANK_PIXEL);
+    }
+    const srcset = el.getAttribute('srcset');
+    if (srcset) {
+      el.setAttribute('data-blocked-srcset', srcset);
+      el.removeAttribute('srcset');
+    }
+  }
+});
+
+export interface SanitizeOptions {
+  /** When true, remote (http/https) images are left intact instead of being
+   * blocked. Driven per-message by the reader's "Show images" choice. */
+  allowRemoteImages?: boolean;
+}
+
+export function sanitizeHtml(html: string, opts?: SanitizeOptions): string {
+  if (!html) return '';
+
+  // Capture <base href> before DOMPurify discards the <base> element, so
+  // relative links/images can still resolve to the sender's site rather than
+  // silently pointing at this app's own origin.
+  let baseHref: string | null = null;
+  try {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const rawBase = doc.head.querySelector('base')?.getAttribute('href')?.trim() || null;
+    baseHref = rawBase && /^https?:\/\//i.test(rawBase) ? rawBase : null;
+  } catch {
+    /* no base href */
+  }
+
+  currentBaseHref = baseHref;
+  currentAllowRemoteImages = opts?.allowRemoteImages ?? false;
+  try {
+    return DOMPurify.sanitize(html, {
+      // Forbid <style> outright: scoped to this div it would still let an
+      // email's CSS (and @keyframes / positioned rules) bleed into app chrome.
+      FORBID_TAGS: ['style'],
+      // Keep our custom marker + target attribute through the allowlist.
+      ADD_ATTR: ['target', 'data-blocked-src', 'data-blocked-srcset'],
+    });
+  } finally {
+    currentBaseHref = null;
+    currentAllowRemoteImages = false;
+  }
+}
+
+/** True if sanitizeHtml() neutralised at least one remote image in `html`
+ * (i.e. a "Show images" prompt is worth showing for this message). */
+export function hasBlockedImages(sanitizedHtml: string): boolean {
+  return sanitizedHtml.includes('data-blocked-src');
 }
 
 /**
  * Escape a string for safe insertion as HTML text content.
- * Equivalent to original escHtml() at line 13269.
  */
 export function escHtml(str: string): string {
   const div = document.createElement('div');

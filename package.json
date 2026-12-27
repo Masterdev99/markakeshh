@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.101.4",
+    "dompurify": "^3.5.2",
     "nodemailer": "^6.9.16",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
