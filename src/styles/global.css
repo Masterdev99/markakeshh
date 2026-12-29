@@ -665,11 +665,20 @@ body {
 .col-resizer:hover,
 .col-resizer.dragging { background: var(--primary); width: 2px; }
 
+/* Wide invisible grab zone so the thin divider is easy to catch. */
 .col-resizer::after {
   content: '';
   position: absolute;
   top: 0; bottom: 0;
-  left: -3px; right: -3px;
+  left: -6px; right: -6px;
+  cursor: col-resize;
+}
+
+/* While a column is being dragged, never let the motion select page text. */
+body.col-resizing,
+body.col-resizing * {
+  user-select: none !important;
+  cursor: col-resize !important;
 }
 
 /* ==================== ACCOUNT DROPDOWN ==================== */

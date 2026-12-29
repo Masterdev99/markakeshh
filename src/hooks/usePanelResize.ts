@@ -25,6 +25,9 @@ export function usePanelResize(opts: PanelResizeOptions = {}) {
       const startW = targetWidthRef.current;
       const resizer = resizerRef.current;
       if (resizer) resizer.classList.add('dragging');
+      // Suppress text selection + keep the resize cursor across the whole page
+      // while dragging, so the drag never turns into a text highlight.
+      document.body.classList.add('col-resizing');
 
       function onMove(ev: MouseEvent) {
         const delta = ev.clientX - startX;
@@ -35,6 +38,7 @@ export function usePanelResize(opts: PanelResizeOptions = {}) {
 
       function onUp() {
         if (resizer) resizer.classList.remove('dragging');
+        document.body.classList.remove('col-resizing');
         document.removeEventListener('mousemove', onMove);
         document.removeEventListener('mouseup', onUp);
       }

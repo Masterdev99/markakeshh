@@ -138,7 +138,11 @@ export function FolderSidebar({ onFolderSelect }: FolderSidebarProps) {
               key={key}
               className={`folder-item${isActive ? ' active' : ''}`}
               data-folder={folderId}
-              onClick={() => onFolderSelect(folderId, label)}
+              // Select system folders by their well-known name (inbox,
+              // deleteditems, …), not the tenant-specific folder id, so
+              // trash detection and other well-known checks work. Graph
+              // accepts the well-known name directly in the messages path.
+              onClick={() => onFolderSelect(key, label)}
             >
               <FolderIcon name={key} />
               <span className="name">{label}</span>

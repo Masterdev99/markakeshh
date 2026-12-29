@@ -290,7 +290,7 @@ function MessageRow({ msg, isSelected, isChecked, groupName, terms, onSelect, on
         <div className="msg-row-subject-line">
           {msg.importance === 'high' && (
             <span title="High importance" className="msg-row-importance" aria-label="High importance">
-              <svg viewBox="0 0 24 24" width={13} height={13} style={{ fill: 'var(--error)', flexShrink: 0 }}>
+              <svg viewBox="0 0 24 24" width={15} height={15} style={{ fill: 'currentColor', flexShrink: 0 }}>
                 <path d="M12 2 1 21h22L12 2zm1 16h-2v-2h2v2zm0-4h-2V9h2v5z" />
               </svg>
             </span>

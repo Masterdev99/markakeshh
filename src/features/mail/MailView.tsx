@@ -3,7 +3,7 @@
  * Orchestrates data loading, bulk actions, live sync, and panel resizing.
  */
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import type { ChangeEvent } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAccountsStore } from '../../store/accounts';
@@ -36,7 +36,9 @@ import {
 } from '../../components/icons';
 import { MailboxSwitcher } from './components/MailboxSwitcher';
 import { withUnlock } from '../lock/featureLock';
-import { usePanelResize } from '../../hooks/usePanelResize';
+// Column-resize bounds for the mail three-pane splitter.
+const COL = { MIN_FOLDER: 140, MAX_FOLDER: 400, MIN_LIST: 220, MAX_LIST: 640, MIN_READING: 360, RESIZERS: 12 };
+const clampN = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 import type { Message } from '../../types';
 import './mail.css';
 import '../compose/compose.css';
@@ -499,13 +501,12 @@ export function MailView({ isActive }: MailViewProps) {
 
   const dbImportInputRef = useRef<HTMLInputElement>(null);
 
-  // Panel widths — draggable via .col-resizer handles, wired below
+  // Panel widths — the folder and list columns are user-resizable; the reading
+  // pane takes the rest (flex:1).
   const [folderWidth, setFolderWidth] = useState(220);
   const [listWidth, setListWidth] = useState(340);
-  const folderResize = usePanelResize({ minWidth: 140, maxWidth: 400, onResize: setFolderWidth });
-  const listResize = usePanelResize({ minWidth: 220, maxWidth: 640, onResize: setListWidth });
-  folderResize.setWidth(folderWidth);
-  listResize.setWidth(listWidth);
+  const folderResizerRef = useRef<HTMLDivElement>(null);
+  const listResizerRef = useRef<HTMLDivElement>(null);
 
   // Keep the folder + list columns within the available width so the reading
   // pane always keeps a usable minimum. When the window shrinks, give space
@@ -515,6 +516,60 @@ export function MailView({ isActive }: MailViewProps) {
   const mailRootRef = useRef<HTMLDivElement>(null);
   const widthsRef = useRef({ folder: folderWidth, list: listWidth });
   widthsRef.current = { folder: folderWidth, list: listWidth };
+
+  // Divider 1 (folder | list): accordion — the folder column grows by exactly
+  // what the list column gives up, so their boundary moves while the list's
+  // right edge (and the reading pane) stays put.
+  const startFolderListResize = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const { folder: startFolder, list: startList } = widthsRef.current;
+    const pair = startFolder + startList;
+    folderResizerRef.current?.classList.add('dragging');
+    document.body.classList.add('col-resizing');
+    const onMove = (ev: MouseEvent) => {
+      const delta = ev.clientX - startX;
+      let folder = clampN(startFolder + delta, COL.MIN_FOLDER, COL.MAX_FOLDER);
+      const list = clampN(pair - folder, COL.MIN_LIST, COL.MAX_LIST);
+      folder = clampN(pair - list, COL.MIN_FOLDER, COL.MAX_FOLDER); // keep the sum stable after clamps
+      setFolderWidth(folder);
+      setListWidth(list);
+    };
+    const onUp = () => {
+      folderResizerRef.current?.classList.remove('dragging');
+      document.body.classList.remove('col-resizing');
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  }, []);
+
+  // Divider 2 (list | reading): the list column grows and the reading pane
+  // (flex:1) gives up the space, clamped so the reading pane keeps its minimum.
+  const startListReadingResize = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const { folder, list: startList } = widthsRef.current;
+    const avail = mailRootRef.current?.clientWidth ?? 0;
+    const maxForReading = avail ? avail - folder - COL.RESIZERS - COL.MIN_READING : COL.MAX_LIST;
+    const maxList = Math.max(COL.MIN_LIST, Math.min(COL.MAX_LIST, maxForReading));
+    listResizerRef.current?.classList.add('dragging');
+    document.body.classList.add('col-resizing');
+    const onMove = (ev: MouseEvent) => {
+      const delta = ev.clientX - startX;
+      setListWidth(clampN(startList + delta, COL.MIN_LIST, maxList));
+    };
+    const onUp = () => {
+      listResizerRef.current?.classList.remove('dragging');
+      document.body.classList.remove('col-resizing');
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  }, []);
+
   useEffect(() => {
     const el = mailRootRef.current;
     if (!el) return;
@@ -566,8 +621,8 @@ export function MailView({ isActive }: MailViewProps) {
         <FolderSidebar onFolderSelect={handleFolderSelect} />
       </div>
 
-      {/* Column resizer — folder sidebar / message-preview side */}
-      <div className="col-resizer" ref={folderResize.resizerRef} onMouseDown={folderResize.startResize} />
+      {/* Column resizer — folder sidebar / message list (accordion pair) */}
+      <div className="col-resizer" ref={folderResizerRef} onMouseDown={startFolderListResize} />
 
       {/* Message-preview side: message list (full height, no toolbar above it) +
           a reading-pane column whose own outer toolbar sits flush with its
@@ -672,7 +727,7 @@ export function MailView({ isActive }: MailViewProps) {
           </div>
 
           {/* Column resizer — message list / reading pane */}
-          <div className="col-resizer" ref={listResize.resizerRef} onMouseDown={listResize.startResize} />
+          <div className="col-resizer" ref={listResizerRef} onMouseDown={startListReadingResize} />
 
           {/* Reading-pane column: outer toolbar + Reading Pane (whose own inner
               toolbar starts at the same left edge as this one). */}

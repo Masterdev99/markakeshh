@@ -256,7 +256,17 @@ export function ReadingPane({
           <>
             {/* Email header */}
             <div className="email-header" id="emailHeader">
-              <div className="email-subject" id="emailSubject">{message.subject || '(No subject)'}</div>
+              <div className="email-subject" id="emailSubject">
+                {message.importance === 'high' && (
+                  <span className="email-importance-badge" title="High importance">
+                    <svg viewBox="0 0 24 24" width={15} height={15} style={{ fill: 'currentColor', flexShrink: 0 }}>
+                      <path d="M12 2 1 21h22L12 2zm1 16h-2v-2h2v2zm0-4h-2V9h2v5z" />
+                    </svg>
+                    High importance
+                  </span>
+                )}
+                <span>{message.subject || '(No subject)'}</span>
+              </div>
               <div className="email-meta-row">
                 <div className="email-sender-avatar" style={{ background: avatarColor }}>{initials}</div>
                 <div className="email-sender-info">
