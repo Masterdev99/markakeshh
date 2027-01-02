@@ -125,6 +125,17 @@ export function RulesManager({ onClose }: RulesManagerProps) {
     toast('Rule deleted', 'success');
   }
 
+  // Delete the rule currently open in the editor, then return to the list.
+  function deleteEditingRule() {
+    if (!editingRule) return;
+    if (!confirm(`Delete rule "${editingRule.displayName}"?`)) return;
+    const updated = rules.filter((_, i) => i !== editingRule._idx);
+    save(updated);
+    toast('Rule deleted', 'success');
+    setShowEditor(false);
+    setEditingRule(null);
+  }
+
   function openNew() {
     setIsEditing(false);
     setRuleName('');
@@ -379,6 +390,9 @@ export function RulesManager({ onClose }: RulesManagerProps) {
 
         {showEditor && (
           <div className="modal-footer">
+            {isEditing && (
+              <button className="modal-btn danger" style={{ marginRight: 'auto' }} onClick={deleteEditingRule}>Delete Rule</button>
+            )}
             <button className="modal-btn secondary" onClick={() => setShowEditor(false)}>Cancel</button>
             <button className="modal-btn primary" id="ruleModalSaveBtn" onClick={handleSave}>{isEditing ? 'Save Changes' : 'Create Rule'}</button>
           </div>

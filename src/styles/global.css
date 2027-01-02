@@ -1011,6 +1011,14 @@ body.col-resizing * {
 
 .modal-btn.secondary:hover { background: var(--surface-hover); }
 
+.modal-btn.danger {
+  background: var(--surface);
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.modal-btn.danger:hover { background: var(--error); color: #fff; }
+
 /* ==================== FORMS ==================== */
 .form-group { margin-bottom: 16px; }
 
