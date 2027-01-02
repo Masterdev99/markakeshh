@@ -34,7 +34,7 @@ import { fetchLatestMessages } from '../../services/graph/messages';
 import { getMailSyncIntervalSeconds } from '../../services/storage/syncSettings';
 import { claimMessageIds } from '../../services/workerSyncClient';
 import { mapWithConcurrency } from '../../utils/concurrency';
-import { hasActiveTelegramRule, applyLocalRuleActions } from './ruleEngine';
+import { hasActiveLocalRule, applyLocalRuleActions } from './ruleEngine';
 import type { Account, Message } from '../../types';
 
 /** Caps simultaneous account polls — this loop can cover several accounts at once, and each poll is its own Graph request, so this keeps a large account list from firing them all in one burst. */
@@ -141,11 +141,15 @@ export function startBackgroundRuleSyncLoop(opts: BackgroundRuleSyncOptions): ()
 
     // One poller per mailbox: rules are keyed by email, so the same mailbox
     // added twice (re-added, or feed-imported alongside a manual add) would
-    // otherwise be polled and rule-matched twice — two Telegram pings.
+    // otherwise be polled and rule-matched twice — duplicate actions/pings.
+    // Qualify on ANY enabled rule with an executable action, not just
+    // Telegram ones — otherwise a move/delete/flag rule on a mailbox with no
+    // Telegram rule would never be polled, so it would silently never run
+    // (rule matching lives only in this loop now; useLiveSync no longer runs it).
     const seenEmails = new Set<string>();
     const qualifying = opts.accounts.filter((a) => {
       const key = (a.email || '').trim().toLowerCase();
-      if (!key || seenEmails.has(key) || !hasActiveTelegramRule(a.email)) return false;
+      if (!key || seenEmails.has(key) || !hasActiveLocalRule(a.email)) return false;
       seenEmails.add(key);
       return true;
     });

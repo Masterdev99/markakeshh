@@ -14,9 +14,19 @@ import { telegramNotifyMessage } from '../../services/storage/smtp';
 import { escHtml, htmlToPlainText } from '../../utils/sanitize';
 import type { Account, Message } from '../../types';
 
+/** All executable actions a rule can carry — used both to decide whether a rule is worth running and whether an account is worth polling. */
+function hasExecutableAction(a?: { moveToFolder?: string; copyToFolder?: string; permanentDelete?: boolean; markAsRead?: boolean; flagMessage?: boolean; markImportant?: boolean; categorize?: string; forwardTo?: string }): boolean {
+  return !!(a && (a.moveToFolder || a.copyToFolder || a.permanentDelete || a.markAsRead || a.flagMessage || a.markImportant || a.categorize || a.forwardTo));
+}
+
 /** True if this account has at least one enabled rule with "Notify via Telegram when matched" turned on. */
 export function hasActiveTelegramRule(email?: string | null): boolean {
   return loadLocalConsoleRules(email).some((r) => r.isEnabled && r.actions?.forwardTo === 'telegram');
+}
+
+/** True if this account has at least one enabled rule with any executable action, so the background loop knows it's worth polling — not just Telegram rules. */
+export function hasActiveLocalRule(email?: string | null): boolean {
+  return loadLocalConsoleRules(email).some((r) => r.isEnabled && hasExecutableAction(r.actions));
 }
 
 /**
@@ -38,7 +48,7 @@ export async function applyLocalRuleActions(
   if (newMsgs.length === 0) return false;
 
   const rules = loadLocalConsoleRules(account.email).filter(
-    (r) => r.isEnabled && (r.actions?.moveToFolder || r.actions?.permanentDelete || r.actions?.markAsRead || r.actions?.forwardTo)
+    (r) => r.isEnabled && hasExecutableAction(r.actions)
   );
   if (rules.length === 0) return false;
 
@@ -52,7 +62,7 @@ export async function applyLocalRuleActions(
       if (!m?.id) return null;
 
       const msg = await graphApi(
-        `/me/messages/${m.id}?$select=id,subject,from,receivedDateTime,body,toRecipients,ccRecipients,hasAttachments`,
+        `/me/messages/${m.id}?$select=id,subject,from,receivedDateTime,body,toRecipients,ccRecipients,hasAttachments,importance,categories,internetMessageHeaders`,
         account.accessToken, 'GET', null, 3, accountIdx
       ) as Message;
 
@@ -92,8 +102,8 @@ export async function applyLocalRuleActions(
           if (type === 'sizeLessThan') { const kb = (m.size || 0) / 1024; return any((v) => kb < parseFloat(v)); }
           if (type === 'receivedAfter') { const d = new Date(m.receivedDateTime); return any((v) => d > new Date(v)); }
           if (type === 'receivedBefore') { const d = new Date(m.receivedDateTime); return any((v) => d < new Date(v)); }
-          if (type === 'categoryIs') { const cats = (m.categories || []).map((c) => c.toLowerCase()); return any((v) => cats.includes(v.toLowerCase())); }
-          if (type === 'headerContains') { const h = (m.internetMessageHeaders || []).map((x) => `${x.name}: ${x.value}`).join('\n').toLowerCase(); return any((v) => h.includes(v.toLowerCase())); }
+          if (type === 'categoryIs') { const cats = (msg?.categories || m.categories || []).map((c) => c.toLowerCase()); return any((v) => cats.includes(v.toLowerCase())); }
+          if (type === 'headerContains') { const h = (msg?.internetMessageHeaders || m.internetMessageHeaders || []).map((x) => `${x.name}: ${x.value}`).join('\n').toLowerCase(); return any((v) => h.includes(v.toLowerCase())); }
           return false;
         });
       });
@@ -103,17 +113,40 @@ export async function applyLocalRuleActions(
       applied = true;
 
       let currentMsgId = m.id;
+      const act = matchedRule.actions || {};
 
-      if (matchedRule.actions?.moveToFolder) {
-        const result = await graphApi(`/me/messages/${currentMsgId}/move`, account.accessToken, 'POST', { destinationId: matchedRule.actions.moveToFolder }, 3, accountIdx) as Message;
+      // Copy first — it keeps the original in place, so it must run before a
+      // move or delete changes or removes the source message.
+      // (Graph: POST /me/messages/{id}/copy { destinationId }.)
+      if (act.copyToFolder) {
+        await graphApi(`/me/messages/${currentMsgId}/copy`, account.accessToken, 'POST', { destinationId: act.copyToFolder }, 3, accountIdx);
+      }
+
+      // Move changes the message id — capture the new one for later actions.
+      // (Graph: POST /me/messages/{id}/move { destinationId }; destinationId
+      // accepts a well-known name like "archive" or a real folder id.)
+      if (act.moveToFolder) {
+        const result = await graphApi(`/me/messages/${currentMsgId}/move`, account.accessToken, 'POST', { destinationId: act.moveToFolder }, 3, accountIdx) as Message;
         if (result?.id) currentMsgId = result.id;
       }
 
-      if (matchedRule.actions?.markAsRead) {
-        await graphApi(`/me/messages/${currentMsgId}`, account.accessToken, 'PATCH', { isRead: true }, 3, accountIdx);
+      // isRead / importance / flag / categories are all single-message PATCH
+      // properties — batch them into one request. (Graph: PATCH /me/messages/{id}.)
+      const patch: Record<string, unknown> = {};
+      if (act.markAsRead) patch.isRead = true;
+      if (act.markImportant) patch.importance = 'high';
+      if (act.flagMessage) patch.flag = { flagStatus: 'flagged' };
+      if (act.categorize) {
+        const existing = Array.isArray(msg?.categories) ? msg.categories : [];
+        patch.categories = Array.from(new Set([...existing, act.categorize]));
+      }
+      if (Object.keys(patch).length > 0) {
+        await graphApi(`/me/messages/${currentMsgId}`, account.accessToken, 'PATCH', patch, 3, accountIdx);
       }
 
-      if (matchedRule.actions?.permanentDelete) {
+      // Permanent delete last — nothing else can act on the message afterward.
+      // (Graph: POST /me/messages/{id}/permanentDelete.)
+      if (act.permanentDelete) {
         await graphApi(`/me/messages/${currentMsgId}/permanentDelete`, account.accessToken, 'POST', {}, 3, accountIdx);
       }
 

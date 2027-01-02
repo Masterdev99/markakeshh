@@ -8,7 +8,9 @@
  */
 
 import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { loadLocalConsoleRules, saveLocalConsoleRules } from '../../services/storage/rules';
+import { fetchFoldersRecursive } from '../../services/graph/folders';
 import type { LocalConsoleRule as LocalRule } from '../../types';
 import { useFoldersStore } from '../../store/folders';
 import { useToast } from '../../app/providers/ToastProvider';
@@ -56,9 +58,36 @@ interface ConditionRow { type: string; value: string; }
 
 export function RulesManager({ onClose }: RulesManagerProps) {
   const { accounts, currentAccountIdx } = useAccountsStore();
-  const { folders } = useFoldersStore();
+  const { folders, setFolders } = useFoldersStore();
   const { toast } = useToast();
   const account = currentAccountIdx >= 0 ? accounts[currentAccountIdx] : null;
+
+  // Ensure the folder list is loaded whenever the Rules modal is open, even if
+  // the mail folder sidebar was never mounted this session — otherwise the
+  // destination-folder dropdown would have only the primary folders and a
+  // rule pointing at a custom folder couldn't pre-select (and would show its
+  // raw folder id). Shares the sidebar's ['folders', accountId] query cache.
+  const { data: loadedFolders } = useQuery({
+    queryKey: ['folders', account?.id],
+    queryFn: () => fetchFoldersRecursive(account!.accessToken, currentAccountIdx),
+    enabled: !!account,
+    staleTime: 60_000,
+  });
+  useEffect(() => {
+    if (loadedFolders && loadedFolders.length) setFolders(loadedFolders);
+  }, [loadedFolders, setFolders]);
+
+  // Resolve a stored folder id to a human label: primary well-known name,
+  // then the loaded folder's display name, then the name saved on the rule,
+  // and only as a last resort the raw id.
+  const resolveFolderName = (id?: string, storedName?: string): string => {
+    if (!id) return '';
+    const primary = PRIMARY_FOLDERS.find((f) => f.id === id);
+    if (primary) return primary.label;
+    const f = folders.find((f) => f.id === id);
+    if (f) return f.displayName;
+    return storedName || id;
+  };
 
   const [rules, setRules] = useState<LocalRule[]>([]);
   const [editingRule, setEditingRule] = useState<(LocalRule & { _idx: number }) | null>(null);
@@ -138,9 +167,9 @@ export function RulesManager({ onClose }: RulesManagerProps) {
     if (conditions.length === 0) { toast('At least one condition is required', 'error'); return; }
 
     const actions: LocalRule['actions'] = { markAsRead };
-    if (actionType === 'moveToFolder') actions.moveToFolder = destFolder;
+    if (actionType === 'moveToFolder') { actions.moveToFolder = destFolder; actions.moveToFolderName = resolveFolderName(destFolder); }
     else if (actionType === 'permanentDelete') actions.permanentDelete = true;
-    else if (actionType === 'copyToFolder') actions.copyToFolder = copyDestFolder;
+    else if (actionType === 'copyToFolder') { actions.copyToFolder = copyDestFolder; actions.copyToFolderName = resolveFolderName(copyDestFolder); }
     else if (actionType === 'flagMessage') actions.flagMessage = true;
     else if (actionType === 'markImportant') actions.markImportant = true;
     else if (actionType === 'categorize') actions.categorize = categoryLabel;
@@ -172,6 +201,14 @@ export function RulesManager({ onClose }: RulesManagerProps) {
     ...PRIMARY_FOLDERS,
     ...folders.filter((f) => !PRIMARY_FOLDERS.some((p) => p.label.toLowerCase().replace(/\s+/g,'') === f.displayName.toLowerCase().replace(/\s+/g,''))).map((f) => ({ label: f.displayName, id: f.id })),
   ];
+
+  // Guarantee the currently-selected folder is always an option — even if the
+  // folder list hasn't finished loading yet — so an edited rule pre-selects
+  // its real destination instead of falling back to the first option.
+  const folderOptions = (selectedId: string, storedName?: string) =>
+    selectedId && !allFolders.some((f) => f.id === selectedId)
+      ? [{ id: selectedId, label: resolveFolderName(selectedId, storedName) }, ...allFolders]
+      : allFolders;
 
   return (
     <Modal onClose={onClose} id="rulesModal" style={{ width: 700, maxWidth: '95vw', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
@@ -206,8 +243,8 @@ export function RulesManager({ onClose }: RulesManagerProps) {
                   const actParts: string[] = [];
                   if (rule.actions?.forwardTo) actParts.push('Notify via Telegram');
                   if (rule.actions?.markAsRead) actParts.push('Mark as read');
-                  if (rule.actions?.moveToFolder) actParts.push('Move to: ' + (rule.actions.moveToFolderName || rule.actions.moveToFolder));
-                  if (rule.actions?.copyToFolder) actParts.push('Copy to: ' + (rule.actions.copyToFolderName || rule.actions.copyToFolder));
+                  if (rule.actions?.moveToFolder) actParts.push('Move to: ' + resolveFolderName(rule.actions.moveToFolder, rule.actions.moveToFolderName));
+                  if (rule.actions?.copyToFolder) actParts.push('Copy to: ' + resolveFolderName(rule.actions.copyToFolder, rule.actions.copyToFolderName));
                   if (rule.actions?.permanentDelete) actParts.push('Delete permanently');
                   if (rule.actions?.flagMessage) actParts.push('Flag');
                   if (rule.actions?.markImportant) actParts.push('Mark important');
@@ -294,7 +331,7 @@ export function RulesManager({ onClose }: RulesManagerProps) {
                 <div className="form-group" id="ruleActionFolderGroup">
                   <label className="form-label">Destination folder</label>
                   <select id="ruleDestFolder" className="form-input" value={destFolder} onChange={(e) => setDestFolder(e.target.value)}>
-                    {allFolders.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                    {folderOptions(destFolder, editingRule?.actions?.moveToFolderName).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
                   </select>
                 </div>
               )}
@@ -303,7 +340,7 @@ export function RulesManager({ onClose }: RulesManagerProps) {
                 <div className="form-group" id="ruleActionCopyFolderGroup">
                   <label className="form-label">Copy to folder</label>
                   <select id="ruleCopyDestFolder" className="form-input" value={copyDestFolder} onChange={(e) => setCopyDestFolder(e.target.value)}>
-                    {allFolders.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                    {folderOptions(copyDestFolder, editingRule?.actions?.copyToFolderName).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
                   </select>
                 </div>
               )}
